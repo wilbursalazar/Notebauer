@@ -3,12 +3,21 @@
 // the editor and the printed card (mathImage), in the theme's ink.
 import React, { useEffect, useState } from 'react';
 import { markdownLanguage } from '@codemirror/lang-markdown';
+import { FOUND, GAP } from '@notebauer/core/flashcards.ts';
 import { SOUND_FORMATS } from '@notebauer/core/flashcard-cards.ts';
 import { inlineSyntax } from '../shared/live-editor.mjs';
 import { invoke } from './backend.js';
 import { imageUrl, mathImage } from './math-image.js';
 
-const parser = markdownLanguage.parser.configure([{ remove: ['Subscript', 'Superscript', 'Emoji'] }, inlineSyntax]);
+// A flashcard's blank, and the words it hid, stand between private characters: whatever is next to them, they stay whole.
+const UNMARK = new RegExp(`[${GAP.join('')}${FOUND.join('')}]`, 'g');
+const blankSyntax = { defineNodes: ['FlashGap', 'FlashFound'], parseInline: [{ name: 'FlashBlank', before: 'Escape', parse(cx, next, at) {
+  const kind = next === GAP[0].charCodeAt(0) ? GAP : next === FOUND[0].charCodeAt(0) ? FOUND : null;
+  const length = kind ? cx.slice(at, cx.end).indexOf(kind[1]) : -1;
+  if (length < 0) return -1;
+  return cx.addElement(cx.elt(kind === GAP ? 'FlashGap' : 'FlashFound', at, at + length + 1, cx.parser.parseInline(cx.slice(at + 1, at + length), at + 1)));
+} }] };
+const parser = markdownLanguage.parser.configure([{ remove: ['Subscript', 'Superscript', 'Emoji'] }, inlineSyntax, blankSyntax]);
 const drawnMath = new Map();
 
 function MathImage({ markdown, display }) {
@@ -78,7 +87,7 @@ const MARKS = new Set(['VaultMark', 'EmphasisMark', 'StrikethroughMark', 'Header
 
 function draw(text, source) {
   let serial = 0;
-  const lines = value => value.split('\n').flatMap((line, i) => i ? [<br key={`b${serial++}`} />, line.replace(/^[ \t]+/, '')] : [line]);
+  const lines = value => value.replace(UNMARK, '').split('\n').flatMap((line, i) => i ? [<br key={`b${serial++}`} />, line.replace(/^[ \t]+/, '')] : [line]);
   /** What a node holds, with the plain words between its children; `from` and `to` narrow it to a link's label. */
   const inside = (node, from = node.from, to = node.to) => {
     const out = [];
@@ -121,7 +130,7 @@ function draw(text, source) {
     if (name === 'HorizontalRule') return <hr key={key} />;
     if (name === 'FencedCode' || name === 'CodeBlock') {
       const code = node.getChildren('CodeText').map(part => text.slice(part.from, part.to)).join('');
-      return <pre key={key}><code>{code}</code></pre>;
+      return <pre key={key}><code>{code.replace(UNMARK, '')}</code></pre>;
     }
     if (name === 'Table') {
       const cells = (row, Cell) => {
@@ -142,8 +151,9 @@ function draw(text, source) {
         <tbody>{node.getChildren('TableRow').map((row, i) => <tr key={i}>{cells(row, 'td')}</tr>)}</tbody></table>;
     }
     if (name === 'Task') return <span key={key} className="flash-task">{/\[[xX]\]/.test(text.slice(from, from + 3)) ? '☑' : '☐'}{inside(node, from + 3)}</span>;
-    if (name === 'InlineCode') return <code key={key}>{text.slice(from, to).replace(/^`+ ?| ?`+$/g, '')}</code>;
-    if (name === 'MathText') return <MathImage key={key} markdown={text.slice(from, to)} display={text.startsWith('$$', from)} />;
+    if (name === 'FlashGap' || name === 'FlashFound') return <span key={key} className={name === 'FlashGap' ? 'flash-gap' : 'flash-found'}>{inside(node, from + 1, to - 1)}</span>;
+    if (name === 'InlineCode') return <code key={key}>{text.slice(from, to).replace(/^`+ ?| ?`+$/g, '').replace(UNMARK, '')}</code>;
+    if (name === 'MathText') return <MathImage key={key} markdown={text.slice(from, to).replace(UNMARK, '')} display={text.startsWith('$$', from)} />;
     if (name === 'SmallCapsText') return <span key={key} className="nb-smallcaps">{inside(node)}</span>;
     if (name === 'WikiLink') {
       const [target, label] = text.slice(from + 2, to - 2).split('|');
@@ -177,6 +187,6 @@ export const CardFace = React.memo(function CardFace({ text, source }) {
   // Display math can run over several lines, which the inline parser doesn't read.
   const parts = String(text ?? '').trim().split(/^[ \t]*(\$\$[^$]+?\$\$)[ \t]*$/m);
   return <div className="flash-face" data-live-source={source ?? undefined}>
-    {parts.map((part, i) => i % 2 ? <MathImage key={i} markdown={part} display /> : part.trim() && <React.Fragment key={i}>{draw(part.replace(/^\n+|\s+$/g, ''), source)}</React.Fragment>)}
+    {parts.map((part, i) => i % 2 ? <MathImage key={i} markdown={part.replace(UNMARK, '')} display /> : part.trim() && <React.Fragment key={i}>{draw(part.replace(/^\n+|\s+$/g, ''), source)}</React.Fragment>)}
   </div>;
 });

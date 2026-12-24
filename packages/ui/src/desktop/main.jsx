@@ -4383,7 +4383,6 @@ function Notebauer() {
           runTool={id => void invoke('addon_run', { id }).catch(error => setStatus(String(error.message ?? error)))}
           files={{ moveCards: libraryActions.moveCards, moveFolder: libraryActions.moveFolder, renameFolder: libraryActions.renameFolder,
             cardsIn: folder => vault.cards.filter(entry => entry.id.startsWith(`${folder}/`)) }}
-          newCard={deck => beginDraft('quick', deck, { ...flashcardTemplate, folder: deck === 'Default' ? '' : deck })}
           offer={cardOffer} tookOffer={() => setCardOffer(null)}
           // Flashcards covers the main editor, so the main card itself opens as a mirror beside instead of focusing behind it.
           openCard={path => { const entry = cardsById.get(path); if (entry && !busy) openBeside(entry, null, undefined, activeCard.current?.id === entry.id ? 'mirror' : undefined, true); }}

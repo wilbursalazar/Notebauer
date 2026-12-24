@@ -322,3 +322,22 @@ html:not(.nb-cursor) .m-app .cm-tooltip:has(.nb-format-tooltip), html:not(.nb-cu
 .m-regular .m-card-only > :nth-child(2) :is(.m-bar, .flash-bar):not(.m-card-beside > *) { padding-left: max(12px, var(--nb-corner, 0px)); }
 /* iPad: the chapter or document that is open, marked in the list beside it as the open card is. */
 .m-regular .m-expositions .expo-row[aria-selected="true"] { background: var(--m-selected) !important; }
+
+/* Flashcards: a finger's width of room where the Mac keeps one tight line. */
+.m-app .flash-decks { padding: 10px 12px; }
+.m-app .flash-decks td { padding: 7px 6px; }
+.m-app .flash-decks td small { display: block; }
+.m-app .flash-card-list td { padding: 10px 6px; }
+.m-app .flash-card-list td small { display: block; margin-left: 0; }
+.m-app .flash-ratings { width: 100%; }
+.m-app .flash-rate { flex-direction: column; align-items: center; gap: 0; }
+.m-app .flash-questions input { min-height: 44px; }
+.m-compact .flash-decks { padding-inline: 8px; }
+.m-compact .flash-decks :is(th, td) { padding-inline: 4px; }
+.m-compact .flash-decks th { font-size: 10px; letter-spacing: 0; }
+.m-compact .flash-decks td:first-child { max-width: none; width: auto; white-space: normal; overflow-wrap: anywhere; }
+.m-compact .flash-decks span.flash-disclosure { width: 6px; }
+.m-compact .flash-deck-name { max-width: calc(100% - 8px); }
+.m-compact .flash-decks td small { margin-left: 6px; }
+.m-compact .flash-row-actions .flash-primary { padding-inline: 10px; }
+.m-compact .flash-row-actions .flash-deck-more { padding-inline: 4px !important; }

@@ -37,11 +37,20 @@ export async function readFlashcardData(drafts: Drafts): Promise<{ data: Flashca
   return { data: normalizeFlashcardData(parsed), revision: text };
 }
 
+const readable = (text: string): boolean => { try { const value = JSON.parse(text); return Boolean(value) && typeof value === 'object'; } catch { return false; } };
+
 /** Saves the review file; refuses when it changed on disk since `revision` (another window or device). */
 export async function writeFlashcardData(drafts: Drafts, revision: string | null, data: FlashcardData): Promise<string> {
   const fs = drafts.vault.fs;
   if (!(await fs.stat(CONFIG_FOLDER))) await fs.mkdir(CONFIG_FOLDER);
   const text = `${JSON.stringify(normalizeFlashcardData(data), null, 1)}\n`;
+  if (revision?.trim() && !readable(revision)) {
+    // Half synced, or damaged: what is there is kept beside it before anything is written over it.
+    for (let number = 1; ; number++) {
+      try { await fs.writeText(FLASHCARDS_FILE.replace(/\.json$/, ` (damaged${number > 1 ? ` ${number}` : ''}).json`), revision, { createOnly: true }); break; }
+      catch (error) { if (!(error instanceof ExistsError)) throw error; }
+    }
+  }
   if (revision === null) await fs.writeText(FLASHCARDS_FILE, text, { createOnly: true });
   else await fs.writeText(FLASHCARDS_FILE, text, { expected: revision });
   return text;
@@ -150,7 +159,7 @@ export async function trashDeck(drafts: Drafts, deck: string, agreed: string[]):
 // ---------- making one while reading or writing ----------
 
 export interface NewFlashcard {
-  type: 'basic' | 'cloze'; deck: string;
+  type: 'basic' | 'reverse' | 'cloze'; deck: string;
   /** The question, or a cloze card's text with its blanks. */
   front: string;
   /** The answer, or what a cloze card adds under it. */
@@ -198,10 +207,31 @@ export async function createFlashcard(drafts: Drafts, card: NewFlashcard): Promi
   if (isManuscript(`${deck}/`)) throw new Error('A deck can’t be inside your writing folder.');
   await makeDeckFolder(drafts.vault.fs, deck);
   const link = sourceLink(card.source);
-  const text = `---\nuid: ${newUid()}\nnotebauer_kind: flashcard\n---\n${front}\n`
-    + (card.type === 'basic' || back ? `\n%% back %%\n\n${back}\n` : '') + (link ? `\n%% source %%\n\n${link}\n` : '');
+  const text = `---\nuid: ${newUid()}\nnotebauer_kind: flashcard\n${card.type === 'reverse' ? 'flashcard: reverse\n' : ''}---\n${front}\n`
+    + (card.type !== 'cloze' || back ? `\n%% back %%\n\n${back}\n` : '') + (link ? `\n%% source %%\n\n${link}\n` : '');
   const made = await drafts.publish(deck === 'Default' ? '' : deck, flashcardName(front || back), text, true, false);
   return { card: made, text };
+}
+
+/** Writes the question a flashcard was saved without. Returns the new text. */
+export async function writeQuestion(drafts: Drafts, path: string, question: string): Promise<string> {
+  const text = await drafts.vault.read(path), card = parseFlashcard(path, text), asked = question.trim();
+  if (!asked) throw new Error('Write the question first.');
+  if (!card || card.front) throw new Error('This flashcard has a question already.');
+  const split = FLASHCARD_BACK.exec(text)!;
+  return drafts.vault.save(path, text, `${text.slice(0, split.index).trimEnd()}\n${asked}\n\n${text.slice(split.index)}`);
+}
+
+/** Moves chosen flashcards to the Trash. Notes that only have questions in them stay. */
+export async function trashFlashcards(drafts: Drafts, paths: string[]): Promise<{ trashed: string[]; staying: number }> {
+  const trashed: string[] = [];
+  let staying = 0;
+  for (const path of paths) {
+    if (!isStudyCard(await drafts.vault.read(path))) { staying++; continue; }
+    await drafts.vault.fs.trash(path);
+    trashed.push(path);
+  }
+  return { trashed, staying };
 }
 
 /** Takes back a flashcard just made, unless it has been changed since. */

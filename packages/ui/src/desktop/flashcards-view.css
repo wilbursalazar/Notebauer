@@ -238,3 +238,56 @@
 .flash-origin { display: flex; align-items: baseline; justify-content: center; gap: 4px; margin-top: 18px; color: var(--muted); font-size: 12px; }
 .flash-origin .flash-face, .flash-origin .flash-face p { margin: 0; font: inherit; color: inherit; }
 .flash-origin a { color: inherit; }
+
+/* Blanks: a quiet pill in the question, the words themselves in the answer. */
+.flash-gap { padding: 0 .5em; border-radius: .35em; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.flash-found { color: var(--accent); font-weight: 600; }
+.flash-stuck { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; margin: 12px 0 0; color: var(--muted); font-size: 12px; }
+.flash-deck-menu.up { top: auto; bottom: calc(100% + 4px); }
+.flash-questions { max-width: 720px; margin: 0 auto; }
+.flash-questions form { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; padding: 14px 0; border-top: 1px solid color-mix(in srgb, var(--ink) 8%, transparent); }
+.flash-questions input { padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--ink) 14%, transparent); border-radius: 8px; background: transparent; color: var(--ink); font-size: 15px; }
+.flash-questions input:focus { outline: none; border-color: var(--accent); }
+.flash-question-back { grid-column: 1; max-height: 8em; overflow: auto; padding: 0 10px; }
+.flash-question-back .flash-face { font-size: 14px; text-align: left; color: var(--muted); }
+
+/* Compact: one line for a deck or a card, and a row's buttons only where the pointer or the selection is. */
+.flash-decks { padding: 12px 20px; }
+.flash-decks table, .flash-deck-bar, .flash-all { max-width: 640px; }
+.flash-deck-bar { margin-bottom: 4px; }
+.flash-decks th { padding: 4px 10px; }
+.flash-decks td { padding: 3px 10px; font-weight: 500; }
+.flash-decks td:first-child { max-width: 0; width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flash-decks td small { display: inline; margin-left: 8px; font-size: 11.5px; }
+.flash-deck-name { font-size: 13px !important; }
+.flash-new.flash-zero { color: color-mix(in srgb, var(--flash-new) 38%, transparent); }
+.flash-learning.flash-zero { color: color-mix(in srgb, var(--flash-learning) 38%, transparent); }
+.flash-due.flash-zero { color: color-mix(in srgb, var(--flash-due) 38%, transparent); }
+.flash-row-actions .flash-primary.small { padding: 3px 10px; }
+.flash-all { margin-top: 6px; padding: 8px 10px; border-top: 0; }
+.flash-all .flash-primary { padding: 4px 12px; }
+@media (hover: hover) {
+  .flash-decks tr:not(.selected, :focus-within) .flash-row-actions:not(:has([aria-expanded="true"])) > * { opacity: 0; }
+}
+.flash-study { padding: 12px 20px 16px; }
+.flash-card { min-height: 150px; padding: 26px 32px; }
+.flash-card hr { margin: 16px 0; }
+.flash-controls { margin-top: 12px; gap: 6px; }
+.flash-primary.wide { min-width: 200px; padding: 7px 16px; }
+.flash-ratings { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; width: min(460px, 100%); }
+.flash-rate { display: flex; align-items: baseline; justify-content: center; gap: 6px; padding: 6px 8px; border-radius: 8px; }
+.flash-browse { padding: 10px 20px; }
+.flash-browse-bar { margin-bottom: 6px; }
+.flash-browse-bar h2 { font-size: 14px; }
+.flash-card-list td { padding: 4px 10px; white-space: nowrap; }
+.flash-card-list th { padding: 4px 10px; }
+.flash-card-list td:nth-child(2) { width: 60%; max-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.flash-card-list td b { font-weight: 500; }
+.flash-card-list td small { display: inline; margin-left: 8px; }
+.flash-move-bar { max-width: 980px; margin: 0 auto 6px; padding: 3px 10px; box-sizing: border-box; }
+.flash-stats { padding: 14px 20px; }
+.flash-tiles > div { padding: 8px 10px; }
+.flash-tiles b { font-size: 18px; }
+.flash-stats h3 { margin: 16px 0 6px; }
+.flash-setting { margin-top: 14px; }
+@container (max-width: 560px) { .flash-decks td:first-child { max-width: none; width: auto; white-space: normal; } }

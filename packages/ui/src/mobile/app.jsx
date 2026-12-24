@@ -614,7 +614,7 @@ export default function MobileApp() {
   const flashcardsScreen = flashcards && <section className="m-column m-cards m-flashcards" aria-label="Flashcards">
     <FlashcardsView vaultKey={library.key} leading={layout === 'compact' ? libraryBack : null} busy={false} close={() => { setSelection({ kind: 'all' }); setScreen('library'); }}
       openCard={id => openCard(id)} openLink={followLink} ankiTools={[]} runTool={() => {}} files={flashcardFiles}
-      newCard={deck => { newFlashcard({ type: 'basic', deck }); }} offer={null} tookOffer={() => {}} />
+      offer={null} tookOffer={() => {}} />
   </section>;
 
   // The Mac's menus for a map, as this app's own: a part with more in it opens in its place.

@@ -3,13 +3,14 @@
 // core/flashcards.ts for the format. Answers are saved to .notebauer/flashcards.json as you go.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  addDeck, answer as recordAnswer, cleanDeckName, compareTyped, deckCounts, deckInside, deckRenameProblem, deckTree, flashcardStats, folderDeck,
-  itemSides, needsQuestion, newLeftToday, newSchedule, paramsOf, planDeckRename, previewIntervals, removeEmptyDeck, renamedDeck, reviewItems, studyQueue, typedAnswer,
+  addDeck, allowMoreToday, answer as recordAnswer, cleanDeckName, compareTyped, deckCounts, deckInside, deckRenameProblem, deckTree, DRAWN_BLANKS, flashcardStats, folderDeck,
+  isPaused, isStuck, itemSides, keyOf, needsQuestion, newLeftToday, newSchedule, paramsOf, pauseCards, planDeckRename, previewIntervals, removeEmptyDeck, renamedDeck, reviewItems, startOfTomorrow, startOver, studyQueue, typedAnswer,
 } from '@notebauer/core/flashcards.ts';
 import { MIN_REVIEWS } from '@notebauer/core/fsrs-optimizer.ts';
 import { invoke, listen } from './backend.js';
 import { readAnkiText } from '@notebauer/core/anki-import.ts';
 import { CardFace, OpenLink } from './card-face.jsx';
+import { newFlashcard } from './flashcard-box.jsx';
 import ImportCards from './flashcard-import.jsx';
 import { BUTTON, rumble, useController, useGamepadButtons } from './gamepad.js';
 
@@ -35,8 +36,8 @@ function trainInWorker(data) {
 // Where each vault's Flashcards was left: going to a card and back returns to the same screen, session and question.
 const places = new Map();
 
-/** Everything that isn't studying: import, export, checking decks, a controller. */
-function MoreMenu({ items, disabled }) {
+/** A ⋯ menu; `up` opens it above the button. */
+function MoreMenu({ items, disabled, up, title = 'More' }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
   useEffect(() => {
@@ -48,46 +49,48 @@ function MoreMenu({ items, disabled }) {
   }, [open]);
   return <span className="flash-anki" ref={box}>
     <button type="button" className="flash-quiet flash-deck-more" aria-label="More" aria-haspopup="menu" aria-expanded={open} disabled={disabled}
-      onClick={() => setOpen(value => !value)} title="Import, export and more">⋯</button>
-    {open && <div className="flash-deck-menu" role="menu">
+      onClick={() => setOpen(value => !value)} title={title}>⋯</button>
+    {open && <div className={`flash-deck-menu${up ? ' up' : ''}`} role="menu">
       {items.map(([name, run]) => <button key={name} type="button" role="menuitem" onClick={() => { setOpen(false); run(); }}>{name}</button>)}
     </div>}
   </span>;
 }
 
-/** `files` moves and renames through the library, so links and open cards follow; `newCard(deck)` starts a flashcard in
- *  the editor; `offer` is an import another part of the app has ready (Make Flashcards from This Card). */
-export default function FlashcardsView({ vaultKey, close, openCard, openLink, busy, ankiTools, runTool, files, newCard, offer, tookOffer, leading }) {
+/** `files` moves and renames through the library, so links and open cards follow; `offer` is an import another part of the app has ready (Make Flashcards from This Card). */
+export default function FlashcardsView({ vaultKey, close, openCard, openLink, busy, ankiTools, runTool, files, offer, tookOffer, leading }) {
   const place = places.get(vaultKey);
   const [snapshot, setSnapshot] = useState(null);
   const [problem, setProblem] = useState('');
   const [notice, setNotice] = useState('');
-  const [mode, setMode] = useState(place?.mode ?? 'decks'); // decks | browse | study | import | stats
+  const [mode, setMode] = useState(place?.mode ?? 'decks'); // decks | browse | waiting | study | import | stats
   const [source, setSource] = useState(null); // the file being imported
   const [pairing, setPairing] = useState(false);
   const [training, setTraining] = useState(null); // null | 'running' | { report } | { error }
   const controller = useController();
   const [deck, setDeck] = useState(place?.deck ?? null); // the deck being studied (null: all)
+  const [only, setOnly] = useState(place?.only ?? null); // { name, paths }: just the cards a search found
   const [now, setNow] = useState(() => Date.now());
   const saving = useRef(Promise.resolve());
+  const pending = useRef([]); // changes not yet in the review file
   const latest = useRef(null);
-  latest.current = snapshot;
+  const put = useCallback(next => { latest.current = next; setSnapshot(next); }, []);
 
   const session = useRef(place?.session.current ?? {}); // the study session: its question, what was typed, what Undo can undo
-  useEffect(() => { places.set(vaultKey, { mode: mode === 'import' ? 'decks' : mode, deck, session }); }, [vaultKey, mode, deck]);
+  useEffect(() => { places.set(vaultKey, { mode: mode === 'import' ? 'decks' : mode, deck, only, session }); }, [vaultKey, mode, deck, only]);
 
   const load = useCallback(async () => {
+    await saving.current;
     const before = latest.current;
     try {
       const fresh = await invoke('flashcards_snapshot', { vaultKey });
       // An answer given while this was being read is newer than what was read: keep it, and take only the cards.
       const current = latest.current;
-      const next = current && before && current.data !== before.data ? { ...current, cards: fresh.cards, folders: fresh.folders } : fresh;
-      latest.current = next;
-      setSnapshot(next);
+      const next = current && before && current.data !== before.data ? { ...current, cards: fresh.cards, folders: fresh.folders }
+        : { ...fresh, data: pending.current.reduce((data, change) => change(data), fresh.data) };
+      put(next);
       setProblem('');
     } catch (error) { setProblem(`Couldn’t read the flashcards: ${error?.message ?? error}`); }
-  }, [vaultKey]);
+  }, [vaultKey, put]);
   useEffect(() => { void load(); }, [load]);
   // Cards written elsewhere (the editor beside, another window or device) show up at once, also while studying:
   // the question on screen stays, with its new words.
@@ -95,7 +98,7 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
     let timer = null;
     let stop = null;
     let disposed = false;
-    listen('vault-changed', () => { clearTimeout(timer); timer = setTimeout(() => void saving.current.then(load), 400); })
+    listen('vault-changed', () => { clearTimeout(timer); timer = setTimeout(() => void load(), 400); })
       .then(off => { if (disposed) off(); else stop = off; }, () => {});
     return () => { disposed = true; clearTimeout(timer); stop?.(); };
   }, [load]);
@@ -106,37 +109,44 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
   const waiting = useMemo(() => (snapshot?.cards ?? []).filter(needsQuestion), [snapshot]);
   const counts = useMemo(() => snapshot ? deckCounts(items, snapshot.data, now) : [], [items, snapshot, now]);
 
-  // Saves after each change, one write at a time; if the file changed elsewhere, the answer is re-applied on the fresh copy.
-  const persist = useCallback((change) => {
+  // One write at a time, each with every answer given so far. If the file changed elsewhere, those answers are given again
+  // on the fresh copy; if it can't be written at all they wait, and go with the next one.
+  const save = useCallback(() => {
     saving.current = saving.current.then(async () => {
-      const current = latest.current;
+      const batch = pending.current.splice(0);
+      if (!batch.length) return;
       try {
-        const revision = await invoke('write_flashcards', { vaultKey, revision: current.revision, data: current.data });
-        setSnapshot(previous => previous && ({ ...previous, revision }));
-        latest.current = { ...latest.current, revision };
-      } catch {
-        try {
+        const { revision, data } = latest.current;
+        const written = await invoke('write_flashcards', { vaultKey, revision, data }).catch(() => null);
+        if (written !== null) { put({ ...latest.current, revision: written }); setProblem(''); return; }
+        for (let attempt = 0; ; attempt++) {
           const fresh = await invoke('flashcards_snapshot', { vaultKey });
-          const data = change(fresh.data);
-          const revision = await invoke('write_flashcards', { vaultKey, revision: fresh.revision, data });
-          setSnapshot({ ...fresh, data, revision });
-        } catch (error) { setProblem(`Couldn’t save your answer: ${error?.message ?? error}`); }
+          const merged = batch.reduce((value, change) => change(value), fresh.data);
+          try {
+            const again = await invoke('write_flashcards', { vaultKey, revision: fresh.revision, data: merged });
+            put({ ...fresh, data: pending.current.reduce((value, change) => change(value), merged), revision: again });
+            setProblem('');
+            return;
+          } catch (error) { if (attempt >= 3) throw error; }
+        }
+      } catch (error) {
+        pending.current.unshift(...batch);
+        setProblem(`Your answers aren’t saved yet; the next one tries again. ${error?.message ?? error}`);
       }
     });
-  }, [vaultKey]);
+  }, [vaultKey, put]);
 
   // The new data is worked out now, not in a state updater: React may run updaters after the save starts,
   // which once saved the data from before the change.
   const update = useCallback((change) => {
     const base = latest.current;
     if (!base) return;
-    const next = { ...base, data: change(base.data) };
-    latest.current = next;
-    setSnapshot(next);
-    persist(change);
-  }, [persist]);
+    put({ ...base, data: change(base.data) });
+    pending.current.push(change);
+    save();
+  }, [save, put]);
 
-  const study = which => { setNotice(''); session.current = {}; setDeck(which); setNow(Date.now()); setMode('study'); };
+  const study = (which, chosen = null) => { setNotice(''); setOnly(chosen); session.current = {}; setDeck(which); setNow(Date.now()); setMode('study'); };
   const finish = () => { session.current = {}; setMode('decks'); setNow(Date.now()); };
   const browse = which => { setDeck(which); setMode('browse'); };
 
@@ -221,18 +231,25 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
         if (!window.confirm(`Move ${staying ? `the ${many(going.length, 'flashcard')} in “${name}”` : `“${name}” and its ${many(going.length, 'flashcard')}`} to the Trash?${stay} You can put them back from the Trash.`)) return;
         const gone = new Set((await invoke('delete_deck', { vaultKey, deck: name, cards: going })).trashed);
         // Off the screen at once; reading a large vault again takes a moment.
-        latest.current = { ...latest.current, cards: latest.current.cards.filter(card => !gone.has(card.path)) };
-        setSnapshot(latest.current);
+        put({ ...latest.current, cards: latest.current.cards.filter(card => !gone.has(card.path)) });
       } else await invoke('trash_deck', { vaultKey, deck: name });
       if (!staying) update(data => removeEmptyDeck(data, name));
       await saving.current;
       await load();
     } catch (error) { await load(); setProblem(`Couldn’t delete the deck: ${error?.message ?? error}`); }
   };
-  const add = async which => {
-    const target = which ?? deck ?? counts[0]?.deck ?? 'Flashcards';
-    try { await invoke('make_deck', { vaultKey, deck: target }); await newCard(target); }
-    catch (error) { setProblem(`Couldn’t start a card: ${error?.message ?? error}`); }
+  // The same small box as everywhere else, over the decks; it stays for the next card until it is closed.
+  const add = which => { setNotice(''); newFlashcard({ type: 'basic', deck: which ?? undefined, again: true, returnTo: () => view.current?.focus({ preventScroll: true }) }); };
+  const deleteCards = async paths => {
+    const one = paths.length === 1;
+    if (!window.confirm(`Move ${one ? 'this flashcard' : `these ${paths.length} flashcards`} to the Trash? You can put ${one ? 'it' : 'them'} back from the Trash.`)) return false;
+    try {
+      const { trashed, staying } = await invoke('trash_flashcards', { vaultKey, paths });
+      const gone = new Set(trashed);
+      put({ ...latest.current, cards: latest.current.cards.filter(card => !gone.has(card.path)) });
+      if (staying) setNotice(`${staying === 1 ? 'One is a note' : `${staying} are notes`} with questions in ${staying === 1 ? 'it, so it stays' : 'them, so they stay'}. Set ${staying === 1 ? 'it' : 'them'} aside to stop being asked.`);
+      return trashed.length > 0;
+    } catch (error) { setProblem(`Couldn’t delete: ${error?.message ?? error}`); await load(); return false; }
   };
 
   const importFile = async () => {
@@ -290,7 +307,7 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
           <path d="M7.5 7h9a4.5 4.5 0 0 1 4.4 3.6l.9 4.6a2.6 2.6 0 0 1-4.5 2.2L15.2 15H8.8l-2.1 2.4a2.6 2.6 0 0 1-4.5-2.2l.9-4.6A4.5 4.5 0 0 1 7.5 7Z" />
           <path d="M8 9.8v3M6.5 11.3h3" /><circle cx="15.6" cy="10.6" r=".5" fill="currentColor" /><circle cx="17.2" cy="12.2" r=".5" fill="currentColor" />
         </svg></button>
-      <MoreMenu disabled={busy || !snapshot || mode === 'import'} items={[
+      <MoreMenu title="Import, export and more" disabled={busy || !snapshot || mode === 'import'} items={[
         ...(canImport ? [['Import from Anki or CSV…', () => void importFile()]] : []),
         ...(ankiTools ?? []).map(tool => [tool.name, () => runTool(tool.id)]),
       ]} />
@@ -298,7 +315,7 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
     </header>
     {(problem || notice) && <p className={`flash-problem${problem ? '' : ' good'}`} role="status">{problem || notice}<button type="button" onClick={() => { setProblem(''); setNotice(''); }} aria-label="Dismiss">×</button></p>}
     {!snapshot ? <div className="flash-empty">{problem ? '' : 'Loading…'}</div>
-      : mode === 'study' ? <Study key={deck ?? ':all'} deck={deck} items={items} cardsByPath={cardsByPath} data={snapshot.data} session={session}
+      : mode === 'study' ? <Study key={`${deck ?? ':all'}${only?.name ?? ''}`} deck={deck} only={only} items={items} deleteCard={path => deleteCards([path])} cardsByPath={cardsByPath} data={snapshot.data} session={session}
           update={update} openCard={path => openCard(path)} finish={finish} />
       : mode === 'import' && source ? <ImportCards key={source.id ?? source.name} vaultKey={vaultKey} source={source} folders={snapshot.folders}
           cancel={() => { setSource(null); setMode('decks'); }}
@@ -306,12 +323,13 @@ export default function FlashcardsView({ vaultKey, close, openCard, openLink, bu
       : mode === 'stats' ? <Stats items={items} data={snapshot.data} now={now} training={training} train={() => void train()}
           setNewPerDay={value => update(data => ({ ...data, newPerDay: value }))}
           setRetention={value => update(data => ({ ...data, retention: value }))} />
-      : mode === 'waiting' ? <Browse title="Need a question" cards={waiting} data={snapshot.data} now={now} openCard={openCard}
-          decks={deckTree(counts).map(row => row.deck)} moveCards={moveCards} back={() => setMode('decks')} />
+      : mode === 'waiting' ? <Questions cards={waiting} openCard={openCard} back={() => setMode('decks')}
+          write={async (path, question) => { await invoke('write_question', { vaultKey, path, question }); await load(); }} remove={path => void deleteCards([path])} />
       : mode === 'browse' ? <Browse deck={deck} cards={snapshot.cards} data={snapshot.data} now={now} openCard={openCard}
-          decks={deckTree(counts).map(row => row.deck)} moveCards={moveCards}
-          study={() => study(deck)} add={() => void add(deck)} back={() => setMode('decks')} />
-      : <Decks waiting={waiting.length} showWaiting={() => { setDeck(null); setMode('waiting'); }} counts={counts} newLeft={newLeft} study={study} browse={browse} add={which => void add(which)} vaultKey={vaultKey} setProblem={setProblem}
+          decks={deckTree(counts).map(row => row.deck)} moveCards={moveCards} deleteCards={deleteCards}
+          pause={(keys, until) => update(data => pauseCards(data, keys, until))} startOver={keys => update(data => startOver(data, keys))}
+          study={found => study(deck, found)} add={() => add(deck)} back={() => setMode('decks')} />
+      : <Decks waiting={waiting.length} showWaiting={() => { setDeck(null); setMode('waiting'); }} counts={counts} newLeft={newLeft} study={study} browse={browse} add={add} vaultKey={vaultKey} setProblem={setProblem}
           importFile={canImport ? () => void importFile() : null} blocked={pairing}
           cards={snapshot.cards} newDeck={name => void newDeck(name)} renameDeck={renameDeck} deleteDeck={name => void deleteDeck(name)} />}
     {pairing && <Pairing name={controller} close={() => setPairing(false)} />}
@@ -456,7 +474,7 @@ function Decks({ waiting, showWaiting, counts, newLeft, study, browse, add, impo
                     title={isDefault ? 'See the cards in this deck' : 'See the cards · double-click to rename'}>{row.name}</button>}
               <small>{row.cards.toLocaleString()} {row.cards === 1 ? 'card' : 'cards'}</small>
             </td>
-            <td className="flash-new">{row.fresh}</td><td className="flash-learning">{row.learning}</td><td className="flash-due">{row.due}</td>
+            {[['new', row.fresh], ['learning', row.learning], ['due', row.due]].map(([kind, n]) => <td key={kind} className={`flash-${kind}${n ? '' : ' flash-zero'}`}>{n}</td>)}
             <td className="flash-row-actions">
               <button type="button" className={row.fresh + row.learning + row.due ? 'flash-primary small flash-study-deck' : 'flash-quiet'} onClick={() => study(own)}>Study</button>
               <span className="flash-deck-more-wrap">
@@ -501,12 +519,14 @@ function Decks({ waiting, showWaiting, counts, newLeft, study, browse, add, impo
   </div>;
 }
 
-function Study({ deck, items, cardsByPath, data, update, openCard, finish, session }) {
+function Study({ deck, only, items: every, cardsByPath, data, update, openCard, deleteCard, finish, session }) {
+  const items = useMemo(() => only ? every.filter(item => only.paths.has(item.path)) : every, [only, every]);
+  const place = only ? `“${only.name}”` : deck;
   const kept = session.current;
   const [heldId, setHeldId] = useState(kept.heldId ?? null); // the question on screen: it stays put until it's answered
   const [shownId, setShownId] = useState(kept.shownId ?? null);
   const [typedFor, setTypedFor] = useState(kept.typedFor ?? { id: null, text: '' });
-  const [history, setHistory] = useState(kept.history ?? []); // [{ id, before }] for Undo
+  const [history, setHistory] = useState(kept.history ?? []); // [{ id, before }] or, set aside, [{ id, paused }] for Undo
   const [clock, setClock] = useState(() => Date.now());
   const input = useRef(null);
   const queue = useMemo(() => studyQueue(items, data, clock, deck), [items, data, clock, deck]);
@@ -529,7 +549,7 @@ function Study({ deck, items, cardsByPath, data, update, openCard, finish, sessi
   const waiting = !current && queue.length ? Math.min(...queue.map(item => data.items[item.id]?.due ?? clock)) : null;
   useEffect(() => { if (!waiting) return undefined; const t = setTimeout(() => setClock(Date.now()), Math.max(1000, waiting - LEARN_AHEAD - Date.now())); return () => clearTimeout(t); }, [waiting]);
   const card = current ? cardsByPath.get(current.path) : null;
-  const sides = card ? itemSides(card, current) : null;
+  const sides = card ? itemSides(card, current, DRAWN_BLANKS) : null;
   const schedule = current ? data.items[current.id] ?? newSchedule(clock) : null;
   const waits = schedule ? previewIntervals(schedule, Date.now(), paramsOf(data)) : null;
   const controller = useController();
@@ -537,6 +557,8 @@ function Study({ deck, items, cardsByPath, data, update, openCard, finish, sessi
   const verdict = shown && expected ? compareTyped(typed, expected) : null;
 
   useEffect(() => { if (current?.kind === 'typed') setTimeout(() => input.current?.focus(), 0); }, [current?.id]);
+  // Once the answer is on show the keys rate it: the field lets go of them.
+  useEffect(() => { if (shown && document.activeElement === input.current) input.current?.closest('.flash-view')?.focus({ preventScroll: true }); }, [shown]);
 
   const rate = rating => {
     if (!current) return;
@@ -548,12 +570,19 @@ function Study({ deck, items, cardsByPath, data, update, openCard, finish, sessi
     setClock(Date.now());
     if (rating === 1) rumble('again');
   };
+  /** Not asked again until tomorrow, or (0) until it is brought back in Browse. */
+  const setAside = until => {
+    setHistory(list => [...list.slice(-49), { id: current.id, paused: keyOf(current.id) }]);
+    setHeldId(null); setShownId(null); setTypedFor({ id: null, text: '' });
+    update(d => pauseCards(d, [keyOf(current.id)], until));
+  };
   const undo = () => {
     const last = history.at(-1);
     if (!last) return;
     setHistory(list => list.slice(0, -1));
     setHeldId(last.id); setShownId(null); setTypedFor({ id: null, text: '' }); // back to the card itself
     update(d => {
+      if (last.paused) return pauseCards(d, [last.paused], null);
       const items = { ...d.items };
       if (last.before) items[last.id] = last.before; else delete items[last.id];
       const index = d.log.findLastIndex(entry => entry.id === last.id);
@@ -565,16 +594,18 @@ function Study({ deck, items, cardsByPath, data, update, openCard, finish, sessi
   useEffect(() => {
     const keys = event => {
       const elsewhere = event.target !== document.body && !event.target?.closest?.('.flash-view') && event.target instanceof Element;
-      if (elsewhere) return; // typing in the card beside, or using another part of the app
+      if (elsewhere || event.isComposing) return; // typing in the card beside, or using another part of the app
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) {
         if ((event.metaKey || event.ctrlKey) && event.key === 'z' && history.length) { event.preventDefault(); undo(); }
         return;
       }
       const typing = event.target?.closest?.('input, textarea, select, [contenteditable="true"]');
-      if (!shown && (event.key === ' ' || event.key === 'Enter') && (!typing || event.target === input.current)) { event.preventDefault(); setShown(true); return; }
+      // Holding a key shows the answer and stops there.
+      if (event.repeat) { if (!typing && (event.key === ' ' || event.key === 'Enter')) event.preventDefault(); return; }
+      if (!shown && (event.key === 'Enter' && (!typing || event.target === input.current) || event.key === ' ' && !typing)) { event.preventDefault(); setShown(true); return; }
       if (typing) return;
       if (shown && ['1', '2', '3', '4'].includes(event.key)) { event.preventDefault(); rate(Number(event.key)); }
-      else if (shown && event.key === ' ') { event.preventDefault(); rate(3); }
+      else if (shown && (event.key === ' ' || event.key === 'Enter' && !event.target?.closest?.('button, a'))) { event.preventDefault(); rate(3); }
       else if (event.key === 'u' && history.length) { event.preventDefault(); undo(); }
     };
     window.addEventListener('keydown', keys);
@@ -593,19 +624,21 @@ function Study({ deck, items, cardsByPath, data, update, openCard, finish, sessi
   const doneOnce = useRef(false);
   useEffect(() => { if (!current && history.length && !waiting && !doneOnce.current) { doneOnce.current = true; rumble('done'); } }, [current, waiting, history.length]);
 
+  const moreNew = !current && items.filter(item => inDeck(item.deck, deck) && !data.items[item.id] && !isPaused(data, keyOf(item.id), clock)).length;
   if (!current) {
     return <div className="flash-finished">
       <h2>{waiting ? 'Waiting for the next card' : 'Done for today'}</h2>
-      <p>{waiting ? `Cards you are learning come back in ${Math.max(1, Math.round((waiting - Date.now()) / 60_000))} min.` : `You’ve reviewed everything due in ${deck ?? 'every deck'}.`}</p>
+      <p>{waiting ? `Cards you are learning come back in ${Math.max(1, Math.round((waiting - Date.now()) / 60_000))} min.` : `You’ve reviewed everything due in ${place ?? 'every deck'}.${moreNew ? ` ${moreNew.toLocaleString()} new ${moreNew === 1 ? 'card is' : 'cards are'} waiting for another day.` : ''}`}</p>
       <div className="flash-actions">
         {history.length > 0 && <button type="button" className="flash-quiet" onClick={undo}>Undo Last</button>}
+        {moreNew > 0 && <button type="button" className="flash-quiet" onClick={() => { const at = Date.now(); update(d => allowMoreToday(d, Math.min(10, moreNew), at)); setClock(at); }}>Study {Math.min(10, moreNew)} More</button>}
         <button type="button" className="flash-primary" onClick={finish}>Back to Decks</button>
       </div>
     </div>;
   }
   const left = queue.length;
   return <div className="flash-study" data-kind={current.kind}>
-    <div className="flash-progress"><span>{deck ?? 'All decks'}</span><span>{left} left</span></div>
+    <div className="flash-progress"><span>{place ?? 'All decks'}</span><span>{left} left</span></div>
     <article className="flash-card" aria-live="polite" onClick={event => { // on a touch screen, a tap on the card turns it
       if (!shown && event.currentTarget.closest('.m-app') && !event.target.closest('a, button, input')) setShown(true); }}>
       <div className="flash-question"><CardFace text={sides.question} source={current.path} /></div>
@@ -613,21 +646,24 @@ function Study({ deck, items, cardsByPath, data, update, openCard, finish, sessi
         onChange={event => setTyped(event.target.value)} aria-label="Your answer" />}
       {shown && <>
         <hr />
-        {verdict && <p className={`flash-verdict ${verdict}`}>{verdict === 'exact' ? '✓ Correct' : verdict === 'close' ? `Almost: ${expected}` : `The answer: ${expected}`}</p>}
+        {verdict && (verdict !== 'wrong' || typed.trim()) && <p className={`flash-verdict ${verdict}`}>{verdict === 'exact' ? '✓ Correct' : verdict === 'close' ? 'Almost' : typed.trim() ? 'Not quite' : ''}</p>}
         <div className="flash-answer"><CardFace text={sides.answer} source={current.path} /></div>
         {card.source && <div className="flash-origin" title="Where this comes from">↗ <CardFace text={card.source} source={current.path} /></div>}
       </>}
     </article>
+    {shown && isStuck(data.items[current.id]) && <p className="flash-stuck">You’ve missed this {data.items[current.id].lapses} times.
+      <button type="button" className="flash-quiet" onClick={() => openCard(card.path)}>Reword It</button><button type="button" className="flash-quiet" onClick={() => setAside(0)}>Set It Aside</button></p>}
     <footer className="flash-controls">
       {!shown ? <button type="button" className="flash-primary wide" onClick={() => setShown(true)}>Show Answer <kbd>{controller ? '✕' : 'Space'}</kbd></button>
         : <div className="flash-ratings" role="group" aria-label="How well did you remember?">
-            {RATINGS.map(([rating, name]) => <button key={rating} type="button" className="flash-rate" data-rating={rating} onClick={() => rate(rating)}>
-              <small>{waits[rating]}</small><span>{name}</span><kbd>{controller ? GLYPHS[rating] : rating}</kbd>
+            {RATINGS.map(([rating, name]) => <button key={rating} type="button" className="flash-rate" data-rating={rating} title={`${name} (${rating})`} onClick={() => rate(rating)}>
+              {controller && <kbd>{GLYPHS[rating]}</kbd>}<span>{name}</span><small>{waits[rating]}</small>
             </button>)}
           </div>}
       <div className="flash-minor">
         <button type="button" className="flash-quiet" onClick={() => openCard(card.path)} title="Edit this card beside">Edit Card</button>
         {history.length > 0 && <button type="button" className="flash-quiet" onClick={undo}>Undo</button>}
+        <MoreMenu up items={[['Skip Until Tomorrow', () => setAside(startOfTomorrow(Date.now()))], ['Set Aside', () => setAside(0)], ['Delete…', () => void deleteCard(card.path)]]} />
       </div>
     </footer>
   </div>;
@@ -690,22 +726,26 @@ function Memory({ data, training, train, setRetention }) {
 }
 
 /** The cards in a deck (and its subdecks), with where each stands. Click one to edit it. */
-function Browse({ title, deck = null, cards, data, now, openCard, study, add, back, decks, moveCards }) {
+function Browse({ deck = null, cards, data, now, openCard, study, add, back, decks, moveCards, deleteCards, pause, startOver }) {
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState(() => new Set()); // paths ticked for Move to Deck
   const [newName, setNewName] = useState(null);
   const pick = (path, on) => setPicked(previous => { const next = new Set(previous); if (on) next.add(path); else next.delete(path); return next; });
   const move = async target => { await moveCards([...picked], target); setPicked(new Set()); setNewName(null); };
   const [sort, setSort] = useState('due');
+  const [limit, setLimit] = useState(200); // a large deck is drawn a part at a time
+  useEffect(() => { setLimit(200); }, [query, sort, deck]);
+  const chosen = () => cards.filter(card => picked.has(card.path));
+  const allPaused = picked.size > 0 && chosen().every(card => isPaused(data, card.key, now));
   const rows = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return cards.filter(card => inDeck(card.deck, deck))
-      .filter(card => !needle || `${card.title}\n${card.front}\n${card.back}`.toLowerCase().includes(needle))
+      .filter(card => !needle || `${card.title}\n${card.front}\n${card.back}\n${card.source}`.toLowerCase().includes(needle))
       .map(card => {
         const schedules = reviewItems(card).map(item => data.items[item.id]).filter(Boolean);
         const started = schedules.filter(item => item.state !== 'new');
         const due = started.length ? Math.min(...started.map(item => item.due)) : null;
-        const state = !started.length ? 'new' : started.some(item => item.state === 'learning' || item.state === 'relearning') ? 'learning'
+        const state = isPaused(data, card.key, now) ? 'set aside' : !started.length ? 'new' : started.some(item => item.state === 'learning' || item.state === 'relearning') ? 'learning'
           : started.every(item => item.stability >= 21) ? 'mature' : 'young';
         return { card, due, state, sides: reviewItems(card).length, lapses: started.reduce((sum, item) => sum + item.lapses, 0),
           stability: started.length ? Math.min(...started.map(item => item.stability)) : 0 };
@@ -726,14 +766,14 @@ function Browse({ title, deck = null, cards, data, now, openCard, study, add, ba
   return <div className="flash-browse">
     <div className="flash-browse-bar">
       <button type="button" className="flash-quiet" onClick={back}>‹ Decks</button>
-      <h2>{title ?? deck ?? 'All cards'}</h2>
+      <h2>{deck ?? 'All cards'}</h2>
       <span className="flash-spacer" />
       <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search cards" aria-label="Search cards" />
       <select value={sort} onChange={event => setSort(event.target.value)} aria-label="Sort by">
         <option value="due">By due date</option><option value="name">By name</option><option value="lapses">Most forgotten</option>
       </select>
       {add && <button type="button" className="flash-quiet" onClick={add}>Add Card</button>}
-      {study && <button type="button" className="flash-primary small" onClick={study} disabled={!rows.length}>Study</button>}
+      {study && <button type="button" className="flash-primary small" onClick={() => study(query.trim() ? { name: query.trim(), paths: new Set(rows.map(row => row.card.path)) } : null)} disabled={!rows.length}>{query.trim() ? 'Study These' : 'Study'}</button>}
     </div>
     {picked.size > 0 && <div className="flash-move-bar">
       <b>{picked.size} {picked.size === 1 ? 'card' : 'cards'} selected</b>
@@ -751,24 +791,57 @@ function Browse({ title, deck = null, cards, data, now, openCard, study, add, ba
             <button type="button" className="flash-quiet" onClick={() => setNewName(null)}>Cancel</button>
           </form>}
       <button type="button" className="flash-quiet" onClick={() => setPicked(new Set())}>Clear</button>
+      <span className="flash-spacer" />
+      <MoreMenu items={[
+        allPaused ? ['Bring Back', () => { pause(chosen().map(card => card.key), null); setPicked(new Set()); }]
+          : ['Set Aside', () => { pause(chosen().map(card => card.key), 0); setPicked(new Set()); }],
+        ['Start Over…', () => { if (window.confirm(`Ask ${picked.size === 1 ? 'this card' : `these ${picked.size} cards`} as new again?`)) { startOver(chosen().map(card => card.key)); setPicked(new Set()); } }],
+        ['Delete…', () => void deleteCards([...picked]).then(gone => { if (gone) setPicked(new Set()); })],
+      ]} />
     </div>}
     {!rows.length ? <p className="flash-empty">{query ? 'No cards match.' : 'No cards in this deck yet. Add one here, or tick cards in another deck and use Move to Deck.'}</p>
       : <table className="flash-card-list">
         <thead><tr><th className="flash-pick"><input type="checkbox" aria-label="Select all"
           checked={rows.length > 0 && rows.every(row => picked.has(row.card.path))}
           onChange={event => setPicked(event.target.checked ? new Set(rows.map(row => row.card.path)) : new Set())} /></th><th>Card</th>{deck == null && <th>Deck</th>}<th>Type</th><th>Next</th><th title="Times forgotten">Lapses</th></tr></thead>
-        <tbody>{rows.map(({ card, due, state, sides, lapses }) => <tr key={card.path} onClick={() => openCard(card.path)} title="Open this card" className={picked.has(card.path) ? 'picked' : undefined}>
+        <tbody>{rows.slice(0, limit).map(({ card, due, state, sides, lapses }) => <tr key={card.path} onClick={() => openCard(card.path)} title="Open this card" className={picked.has(card.path) ? 'picked' : undefined}>
           <td className="flash-pick" onClick={event => event.stopPropagation()}><input type="checkbox" aria-label={`Select ${card.title}`}
             checked={picked.has(card.path)} onChange={event => pick(card.path, event.target.checked)} /></td>
           <td><b>{needsQuestion(card) ? 'No question yet' : firstLine(card.title)}</b>{card.back ? <small>→ {firstLine(card.back)}</small>
             : firstLine(card.front) !== firstLine(card.title) ? <small>{firstLine(card.front)}</small> : null}</td>
           {deck == null && <td>{card.deck}</td>}
           <td>{TYPES.find(([value]) => value === card.type)?.[1] ?? card.type}{sides > 1 ? <small>{sides} sides</small> : null}</td>
-          <td><span className={`flash-state ${state}`}>{state}</span>{due != null && <small>{when(due)}</small>}</td>
+          <td><span className={`flash-state ${state}`}>{state}</span>{due != null && state !== 'set aside' && <small>{when(due)}</small>}</td>
           <td>{lapses || ''}</td>
         </tr>)}</tbody>
       </table>}
-    <p className="flash-note">{rows.length} {rows.length === 1 ? 'card' : 'cards'}{deck ? ` in ${deck}` : ''}.</p>
+    {rows.length > limit && <p className="flash-note"><button type="button" className="flash-quiet" onClick={() => setLimit(limit + 500)}>Show More</button></p>}
+    <p className="flash-note">{rows.length.toLocaleString()} {rows.length === 1 ? 'card' : 'cards'}{deck ? ` in ${deck}` : ''}.</p>
+  </div>;
+}
+
+/** Passages saved while reading, waiting for a question: write it, press Return, and the next one is ready. */
+function Questions({ cards, openCard, back, write, remove }) {
+  const [words, setWords] = useState({});
+  const [problem, setProblem] = useState('');
+  const list = useRef(null);
+  const save = async (event, card, index) => {
+    event.preventDefault();
+    const question = (words[card.path] ?? '').trim();
+    if (!question) return;
+    list.current.querySelectorAll('input')[index + 1]?.focus();
+    try { await write(card.path, question); setProblem(''); } catch (error) { setProblem(String(error?.message ?? error)); }
+  };
+  return <div className="flash-browse">
+    <div className="flash-browse-bar"><button type="button" className="flash-quiet" onClick={back}>‹ Decks</button><h2>Need a question</h2></div>
+    {problem && <p className="flash-problem" role="alert">{problem}</p>}
+    {!cards.length ? <p className="flash-empty">Every flashcard has its question.</p>
+      : <div className="flash-questions" ref={list}>{cards.map((card, index) => <form key={card.path} onSubmit={event => void save(event, card, index)}>
+        <input autoFocus={index === 0} value={words[card.path] ?? ''} onChange={event => setWords({ ...words, [card.path]: event.target.value })}
+          placeholder="What does this answer?" aria-label={`Question for ${card.title}`} />
+        <MoreMenu items={[['Open Card', () => openCard(card.path)], ['Delete…', () => remove(card.path)]]} />
+        <div className="flash-question-back"><CardFace text={card.back} source={card.path} /></div>
+      </form>)}</div>}
   </div>;
 }
 

@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  answer, compareTyped, deckCounts, emptyFlashcardData, flashcardStats, flashcardTemplate, formatWait, intervalFor, itemSides, needsQuestion,
-  newSchedule, normalizeFlashcardData, parseFlashcard, previewIntervals, renameFlashcards, retrievability, review, reviewItems,
-  studyQueue, typedAnswer, type Rating,
+  allowMoreToday, answer, compareTyped, deckCounts, emptyFlashcardData, flashcardStats, flashcardTemplate, formatWait, intervalFor, itemSides, needsQuestion,
+  newSchedule, normalizeFlashcardData, parseFlashcard, pauseCards, previewIntervals, renameFlashcards, retrievability, review, reviewItems,
+  startOfTomorrow, startOver, studyQueue, typedAnswer, type Rating,
 } from './flashcards.ts';
 
 const DAY = 86_400_000;
@@ -375,4 +375,53 @@ test('a flashcard saved without a question waits instead of being asked', async 
 
 test('a card without a question is named after its answer, never after the back marker', () => {
   assert.equal(parseFlashcard('F/a.md', '%% back %%\n\nConstantine called it.\n')?.title, 'Constantine called it.');
+});
+
+test('cards set aside are not asked until their time, or until they are brought back', () => {
+  const items = ['a', 'b'].flatMap(name => reviewItems(parseFlashcard(`D/${name}.md`, `${name}\n%% back %%\nx`)!));
+  let data = pauseCards(emptyFlashcardData(), ['D/a.md'], 0);
+  assert.deepEqual(studyQueue(items, data, NOW).map(item => item.path), ['D/b.md']);
+  assert.deepEqual([deckCounts(items, data, NOW)[0].cards, deckCounts(items, data, NOW)[0].fresh], [2, 1]);
+  data = normalizeFlashcardData(JSON.parse(JSON.stringify(pauseCards(data, ['D/b.md'], startOfTomorrow(NOW)))));
+  assert.equal(studyQueue(items, data, NOW).length, 0);
+  assert.equal(studyQueue(items, data, NOW + DAY).length, 1, 'skipped until tomorrow');
+  data = renameFlashcards(data, [{ from: 'D/a.md', to: 'E/a.md' }]);
+  assert.equal(data.paused['E/a.md'], 0, 'follows a move');
+  assert.equal(studyQueue(items, pauseCards(data, ['D/b.md'], null), NOW).length, 2);
+});
+
+test('more new cards today, and starting over', () => {
+  const items = Array.from({ length: 30 }, (_, i) => reviewItems(parseFlashcard(`D/${i}.md`, 'q\n%% back %%\nx')!)[0]);
+  let data = allowMoreToday(emptyFlashcardData(), 5, NOW);
+  assert.equal(studyQueue(items, data, NOW).length, 25);
+  assert.equal(studyQueue(items, data, NOW + DAY).length, 20, 'only for that day');
+  data = answer(data, 'D/0.md#forward', 4, NOW);
+  data = startOver(data, ['D/0.md']);
+  assert.deepEqual([data.items['D/0.md#forward'], data.log.length], [undefined, 1]);
+});
+
+test('a streak survives the days the clocks change', () => {
+  const items = reviewItems(parseFlashcard('a.md', 'q\n%% back %%\nx')!);
+  for (const [year, month, day] of [[2026, 10, 3], [2026, 2, 10]]) {
+    const now = new Date(year, month, day, 9).getTime();
+    const log = Array.from({ length: 6 }, (_, i) => ({ id: items[0].id, at: new Date(year, month, day - i, 9).getTime(), rating: 3 as Rating, state: 'review' as const, interval: 1 }));
+    assert.equal(flashcardStats(items, { ...emptyFlashcardData(), log }, now).streak, 6);
+  }
+});
+
+test('a damaged review file is kept beside the new one; a missing question is written in; notes are never trashed', async t => {
+  const { fs, drafts } = await scratchVault(t);
+  const { createFlashcard, flashcardSnapshot, trashFlashcards, writeFlashcardData, writeQuestion } = await import('./flashcard-cards.ts');
+  const made = await createFlashcard(drafts, { type: 'reverse', deck: 'D', front: '', back: 'AD 325' });
+  await fs.writeText('D/Note.md', "---\ncard_id: '21'\n---\n# Note\n\nIn {{c1::325}}.\n", { createOnly: true });
+  await fs.mkdir('.notebauer');
+  await fs.writeText('.notebauer/flashcards.json', '{"version":1,"log":[{"id"', { createOnly: true });
+  const { revision, data } = await flashcardSnapshot(drafts);
+  await writeFlashcardData(drafts, revision, data);
+  assert.equal(await fs.readText('.notebauer/flashcards (damaged).json'), '{"version":1,"log":[{"id"');
+  await writeQuestion(drafts, made.card.id, ' When was Nicaea? ');
+  const card = (await flashcardSnapshot(drafts)).cards.find(item => item.path === made.card.id)!;
+  assert.deepEqual([card.front, card.back, card.type], ['When was Nicaea?', 'AD 325', 'reverse']);
+  await assert.rejects(writeQuestion(drafts, made.card.id, 'Again?'), /already/);
+  assert.deepEqual(await trashFlashcards(drafts, [made.card.id, 'D/Note.md']), { trashed: [made.card.id], staying: 1 });
 });

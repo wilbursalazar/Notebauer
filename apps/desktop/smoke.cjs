@@ -2132,10 +2132,11 @@ if (!process.versions.electron) {
         const listed = await run(`document.querySelector('.flash-card-list').innerText`);
         // The Flashcard card type is offered in New Card while the add-on is on.
         const offered = await run(`[...document.querySelectorAll('select#card-type option')].some(o => o.value === 'flashcard' && o.parentElement.label === 'Card types')`);
-        // Add Card opens the editor on a new flashcard in that deck's folder.
+        // Add Card opens the small box on that deck, and Flashcards stays (flashcards-check.cjs saves from it).
         await run(`[...document.querySelectorAll('.flash-browse button')].find(b => /Add Card/.test(b.textContent)).click(); 0`);
-        await waitFor(`!document.querySelector('.flash-view') && /back/i.test(document.querySelector('#live-editor')?.innerText ?? '')`, 'a new flashcard in the editor');
-        const addOK = await run(`/Smoke Renamed/.test(document.querySelector('.file-crumbs').innerText)`);
+        await waitFor(`Boolean(document.querySelector('.flash-view') && document.querySelector('.flash-box select'))`, 'the flashcard box');
+        const addOK = await run(`/Smoke Renamed/.test(document.querySelector('.flash-box select').value)`);
+        await run(`document.querySelector('.flash-box-close').click(); 0`);
         flashcardsOK = /\n%% back %%\n\nSmoke answer\n$/.test(card) && Boolean(uid) && saved?.log.length === 1 && saved.items[`${uid}#forward`]?.state === 'learning'
           && deckPDF.startsWith('%PDF-') && (deckPDF.match(/\/Type\s*\/Page\b/g) ?? []).length === 2
           && Boolean(decks?.includes('Smoke/Empty')) && /Smoke question/.test(listed) && /→ Smoke answer/.test(listed) && /learning/i.test(listed) && offered === true

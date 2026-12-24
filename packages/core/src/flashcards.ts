@@ -65,12 +65,19 @@ export function reviewItems(card: Flashcard): ReviewItem[] {
   return [item('forward', 'forward')];
 }
 
+/** How a blank and the words it hid are written: Markdown for print, or marks the study screen draws itself. */
+export interface BlankMarks { gap: (hint: string) => string; found: (words: string) => string }
+const MARKDOWN_BLANKS: BlankMarks = { gap: hint => `[${hint || '…'}]`, found: words => `**${words}**` };
+/** Private characters around a blank (GAP) and around found words (FOUND), so what stands next to them can't change how they look. */
+export const GAP = ['\uE000', '\uE001'], FOUND = ['\uE002', '\uE003'];
+export const DRAWN_BLANKS: BlankMarks = { gap: hint => `${GAP[0]}${hint || '…'}${GAP[1]}`, found: words => `${FOUND[0]}${words}${FOUND[1]}` };
+
 /** What to show for an item: the question, and the answer revealed under it. */
-export function itemSides(card: Flashcard, item: ReviewItem): { question: string; answer: string } {
+export function itemSides(card: Flashcard, item: ReviewItem, marks = MARKDOWN_BLANKS): { question: string; answer: string } {
   if (item.kind === 'cloze') {
     const text = card.front;
-    const question = text.replace(FLASHCARD_CLOZE, (_all, n, answer, hint) => Number(n) === item.cloze ? `[${hint?.trim() || '…'}]` : answer);
-    const answer = text.replace(FLASHCARD_CLOZE, (_all, n, answer) => Number(n) === item.cloze ? `**${answer}**` : answer);
+    const question = text.replace(FLASHCARD_CLOZE, (_all, n, answer, hint) => Number(n) === item.cloze ? marks.gap(hint?.trim() ?? '') : answer);
+    const answer = text.replace(FLASHCARD_CLOZE, (_all, n, answer) => Number(n) === item.cloze ? marks.found(answer) : answer);
     return { question, answer: card.back ? `${answer}\n\n${card.back}` : answer };
   }
   if (item.kind === 'reverse') return { question: card.back, answer: card.front };
@@ -243,10 +250,14 @@ export interface FlashcardData {
   trained: TrainedParams | null;
   /** Decks made with New Deck that may not have cards yet. */
   decks: string[];
+  /** Cards set aside, by key: until a time, or 0 for until they are brought back. */
+  paused: Record<string, number>;
+  /** More new cards than the limit, asked for on one day (its start). */
+  extra: { day: number; count: number } | null;
 }
 
 export function emptyFlashcardData(): FlashcardData {
-  return { version: 1, newPerDay: 20, items: {}, log: [], retention: DESIRED_RETENTION, trained: null, decks: [] };
+  return { version: 1, newPerDay: 20, items: {}, log: [], retention: DESIRED_RETENTION, trained: null, decks: [], paused: {}, extra: null };
 }
 
 /** The scheduler settings this vault uses: its trained weights if any, and its desired retention. */
@@ -285,6 +296,8 @@ export function normalizeFlashcardData(value: unknown): FlashcardData {
     data.trained = { w: t.w, trainedAt: t.trainedAt, reviews: t.reviews | 0, logLoss: +t.logLoss || 0, logLossDefault: +t.logLossDefault || 0,
       rmse: +t.rmse || 0, rmseDefault: +t.rmseDefault || 0 };
   }
+  for (const [key, until] of Object.entries(raw.paused ?? {})) if (Number.isFinite(until) && until >= 0) data.paused[key] = until;
+  if (raw.extra && Number.isFinite(raw.extra.day) && Number.isInteger(raw.extra.count) && raw.extra.count > 0) data.extra = { day: raw.extra.day, count: raw.extra.count };
   if (Array.isArray(raw.decks)) for (const d of raw.decks) if (typeof d === 'string') Object.assign(data, addDeck(data, d));
   return data;
 }
@@ -310,17 +323,50 @@ export function renameFlashcards(data: FlashcardData, moves: Array<{ from: strin
   };
   const items = Object.fromEntries(Object.entries(data.items).map(([id, item]) => [moved(id), item]));
   const log = data.log.map(entry => { const id = moved(entry.id); return id === entry.id ? entry : { ...entry, id }; });
-  return changed ? { ...data, items, log } : data;
+  const paused = Object.fromEntries(Object.entries(data.paused).map(([key, until]) => { const to = places.get(key); if (to === undefined) return [key, until]; changed = true; return [to, until]; }));
+  return changed ? { ...data, items, log, paused } : data;
 }
 
 // ---------- queues and stats ----------
 
 const startOfDay = (now: number) => { const d = new Date(now); d.setHours(0, 0, 0, 0); return d.getTime(); };
 
+/** The card a review record belongs to. */
+export const keyOf = (id: string): string => id.slice(0, id.lastIndexOf('#'));
+
+/** Set aside: not asked now. */
+export function isPaused(data: FlashcardData, key: string, now: number): boolean {
+  const until = data.paused[key];
+  return until !== undefined && (until === 0 || until > now);
+}
+
+/** Sets cards aside until a time (0: until brought back); `null` brings them back. */
+export function pauseCards(data: FlashcardData, keys: string[], until: number | null): FlashcardData {
+  const paused = { ...data.paused };
+  for (const key of keys) if (until === null) delete paused[key]; else paused[key] = until;
+  return { ...data, paused };
+}
+export const startOfTomorrow = (now: number): number => { const d = new Date(now); d.setHours(24, 0, 0, 0); return d.getTime(); };
+
+/** Cards start over as new. What was answered stays in the log, so the statistics do too. */
+export function startOver(data: FlashcardData, keys: string[]): FlashcardData {
+  const gone = new Set(keys);
+  return { ...data, items: Object.fromEntries(Object.entries(data.items).filter(([id]) => !gone.has(keyOf(id)))) };
+}
+
+/** Allows more new cards today than the daily limit. */
+export function allowMoreToday(data: FlashcardData, count: number, now: number): FlashcardData {
+  const day = startOfDay(now);
+  return { ...data, extra: { day, count: (data.extra?.day === day ? data.extra.count : 0) + count } };
+}
+
+/** Forgotten so often that rereading it again won't help: it wants rewording, or a rest. */
+export const isStuck = (schedule: Schedule | undefined): boolean => (schedule?.lapses ?? 0) >= 6;
+
 /** How many more new cards today's limit allows. */
 export function newLeftToday(data: FlashcardData, now: number): number {
   const today = startOfDay(now);
-  return Math.max(0, data.newPerDay - new Set(data.log.filter(entry => entry.at >= today && entry.state === 'new').map(entry => entry.id)).size);
+  return Math.max(0, data.newPerDay + (data.extra?.day === today ? data.extra.count : 0) - new Set(data.log.filter(entry => entry.at >= today && entry.state === 'new').map(entry => entry.id)).size);
 }
 
 /** `cards` counts cards, however many sides each is asked from; `fresh` its new sides (deckTree holds them to today's limit). */
@@ -328,11 +374,12 @@ export interface DeckCounts { deck: string; cards: number; total: number; fresh:
 
 /** What's waiting today, in Anki's order: learning first, then due reviews, then new cards up to the day's limit. */
 export function studyQueue(items: ReviewItem[], data: FlashcardData, now: number, deck: string | null = null): ReviewItem[] {
-  const today = startOfDay(now), tomorrow = today + DAY;
+  const tomorrow = startOfTomorrow(now);
   const chosen = deck == null ? items : items.filter(item => item.deck === deck || item.deck.startsWith(`${deck}/`));
   let newLeft = newLeftToday(data, now);
   const learning: ReviewItem[] = [], due: ReviewItem[] = [], fresh: ReviewItem[] = [];
   for (const item of chosen) {
+    if (isPaused(data, keyOf(item.id), now)) continue;
     const schedule = data.items[item.id];
     if (!schedule || schedule.state === 'new') { if (newLeft > 0) { fresh.push(item); newLeft--; } continue; }
     if ((schedule.state === 'learning' || schedule.state === 'relearning') && schedule.due < tomorrow) learning.push(item);
@@ -354,7 +401,7 @@ function spread(queue: ReviewItem[]): ReviewItem[] {
 }
 
 export function deckCounts(items: ReviewItem[], data: FlashcardData, now: number): DeckCounts[] {
-  const tomorrow = startOfDay(now) + DAY;
+  const tomorrow = startOfTomorrow(now);
   const decks = new Map<string, DeckCounts>();
   const paths = new Map<string, Set<string>>();
   for (const deck of data.decks ?? []) decks.set(deck, { deck, cards: 0, total: 0, fresh: 0, learning: 0, due: 0 });
@@ -364,10 +411,11 @@ export function deckCounts(items: ReviewItem[], data: FlashcardData, now: number
     const own = paths.get(item.deck) ?? new Set();
     counts.cards = own.add(item.path).size;
     paths.set(item.deck, own);
+    decks.set(item.deck, counts);
+    if (isPaused(data, keyOf(item.id), now)) continue;
     const schedule = data.items[item.id];
     if (!schedule || schedule.state === 'new') counts.fresh++;
     else if (schedule.due < tomorrow) { if (schedule.state === 'review') counts.due++; else counts.learning++; }
-    decks.set(item.deck, counts);
   }
   return [...decks.values()].sort((a, b) => a.deck.localeCompare(b.deck, undefined, { sensitivity: 'base' }));
 }
@@ -382,7 +430,7 @@ export function flashcardStats(items: ReviewItem[], data: FlashcardData, now: nu
   const today = startOfDay(now);
   const ids = new Set(items.map(item => item.id));
   const log = data.log.filter(entry => ids.has(entry.id));
-  const dayOf = (at: number) => Math.floor((startOfDay(at) - today) / DAY);
+  const dayOf = (at: number) => Math.round((startOfDay(at) - today) / DAY);
   const reviewedToday = log.filter(entry => entry.at >= today).length;
   const days = new Set(log.map(entry => dayOf(entry.at)));
   let streak = 0;

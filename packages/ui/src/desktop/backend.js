@@ -12,7 +12,7 @@ import { addonRuntime } from '../shared/addon-runtime.js';
 import { Boards } from '@notebauer/core/boards.ts';
 import { MapNotes } from '@notebauer/core/maps.ts';
 import { createDebateCard, debateSnapshot, editDebateCard } from '@notebauer/core/debate-cards.ts';
-import { createFlashcard, deckContents, flashcardSnapshot, importFlashcards, knownCards, makeDeckFolder, moveFlashcards, readFlashcardData, SOUND_FORMATS, trashDeck, trashDeckFolder, undoFlashcard, writeFlashcardData } from '@notebauer/core/flashcard-cards.ts';
+import { createFlashcard, deckContents, flashcardSnapshot, importFlashcards, knownCards, makeDeckFolder, moveFlashcards, readFlashcardData, SOUND_FORMATS, trashDeck, trashDeckFolder, trashFlashcards, undoFlashcard, writeFlashcardData, writeQuestion } from '@notebauer/core/flashcard-cards.ts';
 import { itemSides, reviewItems, studyQueue } from '@notebauer/core/flashcards.ts';
 import { readBibliography } from '@notebauer/core/bibliography.ts';
 import { externalUrl } from '@notebauer/core/external-links.ts';
@@ -569,6 +569,18 @@ const commands = {
     const undone = await undoFlashcard(current.drafts, id, text);
     if (undone) { addons.emit('card-deleted', { path: id }); await report(current, [id], false); }
     return undone;
+  },
+  async write_question({ vaultKey, path, question }) {
+    const current = active(vaultKey);
+    current.remember(path, await writeQuestion(current.drafts, path, question));
+    await report(current, [path], false);
+  },
+  async trash_flashcards({ vaultKey, paths }) {
+    const current = active(vaultKey);
+    const result = await trashFlashcards(current.drafts, paths);
+    for (const path of result.trashed) addons.emit('card-deleted', { path });
+    if (result.trashed.length) await report(current, result.trashed, false);
+    return result;
   },
   make_deck: ({ vaultKey, deck }) => makeDeckFolder(active(vaultKey).vault.fs, deck),
   trash_deck: ({ vaultKey, deck }) => trashDeckFolder(active(vaultKey).vault.fs, deck),

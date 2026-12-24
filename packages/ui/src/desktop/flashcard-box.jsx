@@ -17,7 +17,7 @@ export const canMakeFlashcards = () => host !== null;
 export const useCanMakeFlashcards = () => useSyncExternalStore(tell => { watchers.add(tell); return () => watchers.delete(tell); }, canMakeFlashcards);
 
 /** Opens the box. `type` 'basic' or 'cloze'; `front`, `back`; `source` { card, title } or { href, label }, or a function read
- *  on saving; `place` remembers the deck for that source; `anchor` a rectangle to sit beside; `returnTo` puts the cursor back. */
+ *  on saving; `place` remembers the deck for that source; `anchor` a rectangle to sit beside; `again` keeps the box for the next card; `returnTo` puts the cursor back. */
 export function newFlashcard(request) { host?.open(request); return host !== null; }
 
 /** Words from a note: a quoted passage without its > marks. */
@@ -61,7 +61,7 @@ export function FlashcardBoxHost({ vaultKey, openCard }) {
   }, [vaultKey]);
   useEffect(() => {
     if (!notice) return undefined;
-    const timer = setTimeout(() => setNotice(null), notice.made ? 6000 : 3500);
+    const timer = setTimeout(() => setNotice(null), notice.made || notice.reopen ? 6000 : 3500);
     return () => clearTimeout(timer);
   }, [notice]);
   const undo = async ({ card, text }) => {
@@ -70,17 +70,23 @@ export function FlashcardBoxHost({ vaultKey, openCard }) {
   };
   return <>
     {request && <Box key={request.key} request={request} vaultKey={vaultKey}
-      close={() => { setRequest(null); request.returnTo?.(); }}
-      saved={(made, text) => { setRequest(null); request.returnTo?.(); setNotice({ text, made }); }} />}
+      close={words => { setRequest(null); request.returnTo?.(); if (words) setNotice({ text: 'Flashcard not saved', reopen: { ...request, ...words } }); }}
+      saved={(made, text, kept) => {
+        if (request.again) setRequest({ ...request, ...kept, front: '', back: '', key: ++serial.current });
+        else { setRequest(null); request.returnTo?.(); }
+        setNotice({ text, made });
+      }} />}
     {notice && <div className="flash-toast" role="status">{notice.text}
       {notice.made && <><button type="button" onClick={() => void undo(notice.made)}>Undo</button>
         <button type="button" onClick={() => { setNotice(null); openCard(notice.made.card); }}>Edit</button></>}
+      {notice.reopen && <button type="button" onClick={() => { setNotice(null); setRequest({ ...notice.reopen, key: ++serial.current }); }}>Reopen</button>}
     </div>}
   </>;
 }
 
 function Box({ request, vaultKey, close, saved }) {
   const [type, setType] = useState(request.type ?? 'basic');
+  const [both, setBoth] = useState(Boolean(request.both)); // asked from the back too
   const words = useRef({ front: request.front ?? '', back: request.back ?? '' });
   const [, redraw] = useState(0);
   const [turned, setTurned] = useState(0); // the fields start again when the type changes
@@ -129,17 +135,23 @@ function Box({ request, vaultKey, close, saved }) {
     setSaving(true);
     try {
       const source = typeof request.source === 'function' ? request.source() : request.source;
-      const made = await invoke('create_flashcard', { vaultKey, card: { type, deck: target, front: words.current.front, back: words.current.back, source: source ?? null } });
+      const made = await invoke('create_flashcard', { vaultKey, card: { type: type === 'basic' && both ? 'reverse' : type, deck: target, front: words.current.front, back: words.current.back, source: source ?? null } });
       for (const place of new Set([request.place, undefined])) localStorage.setItem(deckKey(vaultKey, place), target);
-      saved(made, type === 'basic' && !words.current.front.trim() ? 'Saved. It waits for a question in Flashcards' : 'Flashcard added');
+      saved(made, type === 'basic' && !words.current.front.trim() ? 'Saved. It waits for a question in Flashcards' : 'Flashcard added', { type, both, deck: target });
     } catch (error) { setProblem(String(error?.message ?? error)); setSaving(false); }
+  };
+  // Closed by accident, what was written can be had back.
+  const leave = () => {
+    const { front, back } = words.current;
+    const written = (front.trim() || back.trim()) && (front !== (request.front ?? '') || back !== (request.back ?? ''));
+    close(written ? { type, both, front, back, deck } : null);
   };
   const label = request.label ?? request.source?.label;
   const choices = [...new Set([...decks, deck])].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
   return <div className="flash-box" role="dialog" aria-label="New Flashcard" ref={box}
     onKeyDown={event => {
       if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void save(); }
-      else if (event.key === 'Escape') { event.preventDefault(); if (naming != null) setNaming(null); else close(); }
+      else if (event.key === 'Escape') { event.preventDefault(); if (naming != null) setNaming(null); else leave(); }
       else if (event.key.toLowerCase() === 's' && (event.metaKey || event.ctrlKey)) { event.preventDefault(); void save(); }
       event.stopPropagation(); // the page underneath keeps its own shortcuts to itself
     }}>
@@ -153,21 +165,22 @@ function Box({ request, vaultKey, close, saved }) {
         {choices.map(name => <option key={name} value={name}>{name.replaceAll('/', ' / ')}</option>)}
         <option value={'\u0000new'}>New Deck…</option>
       </select> : <input autoFocus aria-label="New deck name" placeholder="New deck name" value={naming} onChange={event => setNaming(event.target.value)} />}
-      <button type="button" className="flash-box-close" aria-label="Close" title="Close (Esc)" onClick={close}>×</button>
+      <button type="button" className="flash-box-close" aria-label="Close" title="Close (Esc)" onClick={leave}>×</button>
     </div>
     {type === 'basic' ? <React.Fragment key={`basic${turned}`}>
       <FlashcardField ref={text} label="Front" hint="Question" initial={words.current.front} change={write('front')} focus select={Boolean(words.current.front)} />
       <FlashcardField label="Back" hint="Answer" initial={words.current.back} change={write('back')} />
     </React.Fragment> : <React.Fragment key={`cloze${turned}`}>
       <FlashcardField ref={text} label="Text" hint="A sentence with something to remember" initial={words.current.front} change={write('front')} cloze focus />
-      {extra ? <FlashcardField label="Back extra" hint="Shown under the answer" initial={words.current.back} change={write('back')} focus />
-        : <div className="flash-box-tools">
+      {extra ? <FlashcardField label="Back extra" hint="Shown under the answer" initial={words.current.back} change={write('back')} focus /> : null}
+      <div className="flash-box-tools">
           <button type="button" onMouseDown={event => event.preventDefault()} onClick={() => text.current.hide()} title="Hide the selected words, or show them again (⇧⌘C)">Hide Word <kbd>⇧⌘C</kbd></button>
-          <button type="button" onClick={() => setExtra(true)}>+ Back extra</button>
-        </div>}
+          {!extra && <button type="button" onClick={() => setExtra(true)}>+ Back extra</button>}
+        </div>
     </React.Fragment>}
     {problem && <p className="flash-box-problem" role="alert">{problem}</p>}
-    <div className="flash-box-end">
+    <div className="flash-box-end flash-box-tools">
+      {type === 'basic' && <button type="button" aria-pressed={both} onClick={() => setBoth(!both)} title="Also show the back and ask for the front">Ask Both Ways</button>}
       <span className="flash-box-source" title={label}>{label ? `↗ ${label}` : ''}</span>
       <button type="button" className="flash-box-save" disabled={saving} aria-disabled={!ready} onClick={() => void save()}>Save <kbd>⌘↩</kbd></button>
     </div>
