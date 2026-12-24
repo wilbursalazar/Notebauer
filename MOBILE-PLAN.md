@@ -30,7 +30,7 @@ All file work shares one queue, so one card that will not download stops everyth
 Measured 23 Dec, iPad simulator: reading 235 cards 0.9 s → 0.07 s, 2,000 cards 3.7 s → 0.45 s; requests 491 → 12. Twelve
 cards held back as if in iCloud: the list opened at once, said so, and filled in when they came. The simulator has no
 iCloud, so real iCloud is still to be seen on a device. The 20-second limit on opening one card is written, not tried.
-Build 20 is installed on the iPhone (23 Dec); the iPad was out of reach and still has 18; how it does with the real vault is for Wilbur to say.
+Build 21 is installed on the iPhone (23 Dec); the iPad was out of reach and still has 18; how it does with the real vault is for Wilbur to say.
 
 ## 2. Speed
 - [ ] Show the last list at once from the app's own storage, then bring it up to date (only if a device still feels slow).
@@ -51,7 +51,7 @@ Measured 23 Dec, iPad simulator, debug build, medians of two runs:
 | Search, after the 120 ms typing pause | 17 ms | 45 ms |
 | Longest pause on coming back to the app | 13–20 ms | about 40 ms |
 
-The first letter after opening a card takes 125 to 175 ms; not looked into yet. Preview typesetting is not measured.
+Preview typesetting is not measured.
 
 The pause at the first letter (125–230 ms) is iOS opening the keyboard: a bare text box in the simulator pauses as long. Once it is up, the first
 letter draws in under 40 ms, the rest in about 9 ms (23 Dec, simulator).
@@ -169,12 +169,12 @@ and print on iPhone and iPad.
   simulators: iPhone sideways (cards, find, New, new flashcard, studying, Maps, reader, Exposition), iPad upright (cards, Exposition, find) and
   in small and medium windows, where the window's own buttons used to cover Back. Resizing right after typing keeps the words (mobile test).
   Debate, Exposition, Research Desk and Compile also with large text (iPhone) and in a small iPad window; Index with large text only.
-  Fixed on the way: Back on Maps and Debate was about 7 points wide on iPhone (in the next build, not in 20).
+  Fixed on the way: Back on Maps and Debate was about 7 points wide on iPhone (fixed from build 21).
   Not looked at: two apps side by side; any of it on a device.
 - [ ] Trackpad and hardware keyboard on a real iPad: hover, right-click and the shortcuts above.
 - [ ] VoiceOver itself, read through once on a device.
 - [x] Same words and icons as the Mac. The icons are the Mac's own set; every menu name was compared with the Mac's. One differed: Word Goals is
-  now Writing Goals (in the next build, not in 20).
+  now Writing Goals (from build 21).
 
 ## How each step ships
 Test first (it must fail without the change), then unit tests, mobile-check, the simulators, commit and push. Shared code
