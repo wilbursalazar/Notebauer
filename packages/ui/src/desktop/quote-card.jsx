@@ -11,7 +11,7 @@ export default function QuoteCard({ cards, near, writing, choose, close }) {
   const outside = useRef(false);
   const early = useRef(null); // Return pressed before the results were in
   const [query, setQuery] = useState('');
-  const [result, setResult] = useState({ query: null, cards: [] });
+  const [result, setResult] = useState({ query: null, words: '', cards: [] });
   const [selected, setSelected] = useState(0);
   const [error, setError] = useState('');
   const text = query.trim();
@@ -19,7 +19,7 @@ export default function QuoteCard({ cards, near, writing, choose, close }) {
   const place = useMemo(() => passagesIn(writing), [writing]);
   // The last results stay up while the next are found, so the list doesn't blink with every letter.
   const visible = useMemo(() => result.cards.filter(item => cards.has(item.id)).slice(0, 24).map(item => ({
-    entry: cards.get(item.id), pieces: excerpt(item.text, result.query ?? ''), used: place(item.text) >= 0 }))
+    entry: cards.get(item.id), pieces: excerpt(item.text, result.words), used: place(item.text) >= 0 }))
     // Offered before a word is typed, cards already quoted come last; a search keeps its own order.
     .sort((a, b) => (result.query ? 0 : a.used - b.used)), [result, cards, place]);
 
@@ -27,7 +27,7 @@ export default function QuoteCard({ cards, near, writing, choose, close }) {
   useEffect(() => {
     let live = true;
     const timer = setTimeout(() => invoke('quotable_cards', { query: text, near }).then(found => {
-      if (live) { setResult({ query: text, cards: found }); setSelected(0); setError(''); }
+      if (live) { setResult({ query: text, ...found }); setSelected(0); setError(''); }
     }, failure => { if (live) { early.current = null; setError(String(failure)); } }), text ? 80 : 0);
     return () => { live = false; clearTimeout(timer); };
   }, [text, near]);

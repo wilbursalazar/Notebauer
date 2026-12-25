@@ -250,6 +250,9 @@ if (!process.versions.electron) {
         assert.ok(!await run('document.querySelector("#cards").innerText.includes("Waypoint outside")'));
         await click('.search-scope button:last-child');
         await waitFor('document.querySelector("#cards").innerText.includes("Waypoint outside")', 'vault match');
+        await run('document.querySelector("#search").select();0');
+        await page.insertText('outsdie waypoint'); // any order, and a slip
+        await waitFor('document.querySelector("#cards").innerText.includes("Waypoint outside") && !document.querySelector("#cards").innerText.includes("Waypoint inside")', 'words in any order, one mistyped');
         await click('.file-crumbs button[title="Project"]');
         await waitFor(`!!document.querySelector('[data-path="Project"][aria-selected="true"]')`, 'parent folder');
         await key('n');
@@ -965,6 +968,9 @@ if (!process.versions.electron) {
         await append('\n\nThe marmoset keeps a ledger ');
         await run(view + '.focus();' + view + '.contentDOM.dispatchEvent(new KeyboardEvent("keydown",{key:"K",code:"KeyK",keyCode:75,shiftKey:true,metaKey:process_mac,ctrlKey:!process_mac,bubbles:true,cancelable:true}));0'.replace(/process_mac/g, String(process.platform === 'darwin')));
         await waitFor(`document.querySelector('.quote-card [role=option]')?.textContent.includes('Quotable by its words')`, 'a card that fits the sentence');
+        await page.insertText('marmsoet'); // a slip: the nearest word is looked for, and marked
+        await waitFor(`document.querySelector('.quote-card mark')?.textContent === 'marmoset'`, 'a mistyped word finds the card');
+        await run(`document.querySelector('.quote-card input').select();0`);
         await page.insertText('marmoset remembers');
         await waitFor(`document.querySelector('.quote-card mark')?.textContent === 'marmoset remembers'`, 'the words found inside the card');
         await run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));0`);

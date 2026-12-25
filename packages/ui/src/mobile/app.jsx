@@ -238,7 +238,7 @@ export default function MobileApp() {
     if (!library || !words) { setMatches(null); return; }
     let current = true;
     const timer = setTimeout(() => invoke('search_cards', { query: words, manuscripts: false })
-      .then(ids => { if (current) setMatches(new Set(ids)); }, error => { if (current) setStatus(String(error)); }), 120);
+      .then(({ ids, ranked }) => { if (current) setMatches(Object.assign(new Map(ids.map((id, at) => [id, at])), { ranked })); }, error => { if (current) setStatus(String(error)); }), 120);
     return () => { current = false; clearTimeout(timer); };
   }, [query, library?.session]);
 

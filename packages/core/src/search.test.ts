@@ -51,15 +51,15 @@ test('indexes native queries and updates only the saved card', () => {
     'Another.md': '# Another\n#Guides/StudyExtra #Quote #Syntax',
     'Manuscripts/Chapter.md': '# Chapter\nRésumé archive #Quote',
   }, async session => {
-    assert.deepEqual(session.search('#GUIDES/Study résumé archive #quote', false), [first]);
-    assert.deepEqual(session.search('235/7A', false), [first]);
-    assert.deepEqual(session.search('#syntax', false), ['Another.md']);
-    assert.deepEqual(session.search('#ignored', false), []);
-    assert.deepEqual(session.search('résumé archive', true), ['Manuscripts/Chapter.md']);
+    assert.deepEqual(session.search('#GUIDES/Study résumé archive #quote', false).ids, [first]);
+    assert.deepEqual(session.search('235/7A', false).ids, [first]);
+    assert.deepEqual(session.search('#syntax', false).ids, ['Another.md']);
+    assert.deepEqual(session.search('#ignored', false).ids, []);
+    assert.deepEqual(session.search('résumé archive', true).ids, ['Manuscripts/Chapter.md']);
     await save(session, first, initial, '# Revised\nNew text #new');
-    assert.deepEqual(session.search('#Guides/Study', false), []);
-    assert.deepEqual(session.search('new text #new', false), [first]);
-    assert.deepEqual(session.search('#syntax', false), ['Another.md']);
+    assert.deepEqual(session.search('#Guides/Study', false).ids, []);
+    assert.deepEqual(session.search('new text #new', false).ids, [first]);
+    assert.deepEqual(session.search('#syntax', false).ids, ['Another.md']);
   });
 });
 
@@ -147,9 +147,51 @@ test('filter a research query by folder, type, source and tags without matching 
     'Research/Church Fathers/Other.md': '# Grace\n#patristics #latin\nAugustine\n',
     'Quick/Loose.md': '# Grace\n#patristics #latin\n[^1]: Augustine, Confessions\n',
   }, async session => {
-    assert.deepEqual(session.search('folder:"Research/Church Fathers" type:research source:Augustine #latin #patristics grace', false),
+    assert.deepEqual(session.search('folder:"Research/Church Fathers" type:research source:Augustine #latin #patristics grace', false).ids,
       ['Research/Church Fathers/Grace.md']);
-    assert.deepEqual(session.search('type:quick source:"Augustine, Confessions"', false), ['Quick/Loose.md']);
-    assert.deepEqual(session.search('folder:Research/Church', false), []);
+    assert.deepEqual(session.search('type:quick source:"Augustine, Confessions"', false).ids, ['Quick/Loose.md']);
+    assert.deepEqual(session.search('folder:Research/Church', false).ids, []);
     assert.deepEqual(session.index.quickOpen('grce', null).length, 3);
   }));
+
+test('a search puts the card with most to say first, takes words in any order, and "quotes" keep them together', () => withSession({
+  'A/Passing.md': '# Passing\n\n' + 'Other matters fill this card. '.repeat(20) + 'Memory comes up once.',
+  'B/About.md': '# About\n\nMemory keeps; memory loses; memory sorts what the ear forgets.',
+  'C/Memory palace.md': '# Memory palace\n\nRooms.',
+  'D/Phrase.md': '# Phrase\n\nWhat it loses, memory invents.',
+}, async session => {
+  const ids = (query: string) => session.search(query, null).ids;
+  assert.deepEqual(ids('memory'), ['C/Memory palace.md', 'B/About.md', 'D/Phrase.md', 'A/Passing.md']);
+  assert.deepEqual(ids('loses memory').sort(), ['B/About.md', 'D/Phrase.md']);
+  assert.deepEqual(ids('"memory loses"'), ['B/About.md']);
+  assert.deepEqual(ids('\u201cmemory loses\u201d'), ['B/About.md']);
+  assert.deepEqual(ids('"memory lo'), ['B/About.md'], 'before the closing quote');
+  assert.equal(session.search('memory', null).ranked, true);
+  assert.deepEqual(session.search('folder:B', null), { ids: ['B/About.md'], ranked: false });
+}));
+
+test('a slip, an ending or an accent still finds the card, and only when nothing matches as typed', () => withSession({
+  'Drift.md': '# Drift\n\nThe mind wanders; attention is voluntary. It\u2019s retrieval that lasts.',
+  'Cafe.md': '# Caf\u00e9 r\u00e9sum\u00e9\n\nTalk.',
+  'Friend.md': '# Friend\n\nCounsel.',
+}, async session => {
+  const found = (query: string) => session.index.quickOpen(query, null).map(id => session.index.title(id));
+  for (const query of ['atention', 'attetnion', 'voluntry attention', 'wandering', 'attention wandering', 'retreival', 'retreiv', "it's retrieval"]) {
+    assert.deepEqual(found(query), ['Drift'], query);
+    assert.deepEqual(session.search(query, null).ids, ['Drift.md'], query);
+  }
+  assert.deepEqual(found('cafe resume'), ['Caf\u00e9 r\u00e9sum\u00e9']);
+  assert.deepEqual(found('freind'), ['Friend']);
+  assert.deepEqual(session.index.lookUp('atention', null).words, ['attention']);
+  assert.deepEqual(session.search('zebra', null).ids, []);
+  assert.deepEqual(session.search('attention zebra', null).ids, []);
+  assert.deepEqual(session.search('tlak', null).ids, ['Cafe.md']);
+  assert.deepEqual(session.search('valk', null).ids, [], 'a short word keeps its first letter');
+}));
+
+test('a highlight finds the card made from it exactly, never the nearest', () => withSession({
+  'Made.md': '# Made\n\n[^1]: Book, [4](/Book.pdf#page=4&highlight=AbCd1234).\n',
+}, async session => {
+  assert.deepEqual(session.index.containing('highlight=AbCd1234'), ['Made.md']);
+  assert.deepEqual(session.index.containing('highlight=AbCd1235'), []);
+}));

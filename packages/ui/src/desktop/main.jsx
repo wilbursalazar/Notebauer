@@ -285,7 +285,7 @@ function Notebauer() {
   const [source, setSource] = useState(() => localStorage.getItem('editor-source-mode') === 'source');
   const [query, setQuery] = useState('');
   const [entireVault, setEntireVault] = useState(false);
-  const [searchResults, setSearchResults] = useState(null);
+  const [searchResults, setSearchResults] = useState(null); // { ids: Map of id to place, ranked }
   const [writing, setWriting] = useState(false);
   const [media, setMedia] = useState(false);
   const [folder, setFolder] = useState(null);
@@ -916,8 +916,8 @@ function Notebauer() {
     if (!vault || !searchQuery || media) return;
     let current = true;
     const timer = setTimeout(() => {
-      invoke('search_cards', { query: searchQuery, manuscripts: null }).then(ids => {
-        if (current) setSearchResults(new Set(ids));
+      invoke('search_cards', { query: searchQuery, manuscripts: null }).then(({ ids, ranked }) => {
+        if (current) setSearchResults({ ids: new Map(ids.map((id, at) => [id, at])), ranked });
       }, error => {
         if (current) setStatus(String(error));
       });
@@ -2705,7 +2705,8 @@ function Notebauer() {
     if (!busy && folder && folder !== expositionFolder && folders && !folders.includes(folder)) setFolder(null);
   }, [busy, folder, folders, expositionFolder]);
 
-  const matches = searchQuery ? searchResults : null;
+  const matches = searchQuery ? searchResults?.ids : null;
+  const bestFirst = Boolean(matches && searchResults.ranked); // words were searched for; filters alone keep the chosen sort
   const searchFolder = !entireVault && folder && !media ? folder : null;
   const filtered = useMemo(() => vault?.cards.filter(entry => {
     if (entry.flashcard) return false; // found in Flashcards ▸ Browse
@@ -2776,6 +2777,7 @@ function Notebauer() {
   const libraryLists = useMemo(() => ({ recents, favorites, lastPrint, boards, connected }), [recents, favorites, lastPrint, boards, connected]);
   const counts = useMemo(() => smartCounts(vault?.cards ?? [], libraryLists), [vault?.cards, libraryLists]);
   const listed = useMemo(() => {
+    if (bestFirst) return [...filtered].sort((a, b) => matches.get(a.id) - matches.get(b.id));
     if (shownSmart) {
       const { entries, sorted } = smartListCards(shownSmart, vault?.cards ?? [], libraryLists);
       return sorted ? sortCards(entries, librarySort) : entries;
@@ -2785,7 +2787,7 @@ function Notebauer() {
       return arrangeManuscripts([...byId.keys()], shownOrder?.order).map(id => byId.get(id));
     }
     return sortCards(filtered, librarySort);
-  }, [shownSmart, vault?.cards, libraryLists, manuscriptList, filtered, librarySort, shownOrder]);
+  }, [shownSmart, vault?.cards, libraryLists, manuscriptList, filtered, librarySort, shownOrder, bestFirst, matches]);
   const libraryDraft = card && !card.id && !media && (card.draftKind === 'manuscript') === manuscriptList &&
     (!shownManuscriptFolder || (card.draftFolder ?? expositionFolder) === shownManuscriptFolder) ? card : null;
   const search = searchView({ media, writing, searching, query });
@@ -4404,7 +4406,7 @@ function Notebauer() {
           onAllCards={!busy && (shownManuscriptFolder || manuscriptOpen && (shownFolder || shownSmart || media || search.cardSearch)) ? () => chooseFolder(null) : null}
           tags={!media && !manuscriptList ? vaultThemes : []} onTag={tag => { chrome.current.search(); setQuery(`#${tag}`); }}
           onPrint={printSupported && !manuscriptList && !media ? () => printBatch(listed.filter(entry => !entry.manuscript)) : null} printDisabled={busy || !listed.some(entry => !entry.manuscript)}
-          sorts={SORTS} sort={librarySort} onSort={!manuscriptList && !media && vault ? chooseSort : null} />
+          sorts={SORTS} sort={librarySort} onSort={!manuscriptList && !media && vault && !bestFirst ? chooseSort : null} />
         {/* A folder inside a folder shows where it is, each step clickable (the tree shows a top-level folder plainly). */}
         {vault && !media && !search.cardSearch && !manuscriptList && shownFolder?.includes('/') && <nav className="library-path" aria-label="Folder path">
           {shownFolder.split('/').slice(0, -1).map((name, index, parts) => {

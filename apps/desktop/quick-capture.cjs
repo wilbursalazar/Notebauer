@@ -111,7 +111,7 @@ async function start({ globals = true } = {}) {
   current = await savedChoice();
   for (const listener of changed) listener();
   if (!globals) return;
-  const image = nativeImage.createFromPath(path.join(__dirname, 'assets', 'boltTemplate.png'));
+  const image = nativeImage.createFromPath(path.join(__dirname, 'assets', 'malletTemplate.png'));
   image.setTemplateImage(true);
   tray = new Tray(image);
   tray.setToolTip('Notebauer');

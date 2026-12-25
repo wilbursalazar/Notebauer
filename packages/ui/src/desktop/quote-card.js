@@ -4,6 +4,8 @@ import { cardMarkdown, researchCitations } from './zotero-citations.js';
 
 // Same length as the text, so a place found in one is the same place in the other.
 const plain = text => text.replace(/[^\x00-\x7f]/g, char => {
+  if (char === '\u2018' || char === '\u2019') return "'";
+  if (char === '\u201c' || char === '\u201d') return '"';
   const base = char.normalize('NFD')[0].toLowerCase();
   return base.length === char.length ? base : char;
 }).toLowerCase();

@@ -4,6 +4,7 @@ import { parseFlashcard, reviewItems, type ReviewItem } from './flashcards.ts';
 import { folded, HEADER, tags } from './text.ts';
 import { validNumber } from './text.ts';
 import { NOTEBAUER_FOLDER, visible } from './fs.ts';
+import { mentions, nearWords, plain, stem, termsOf, wordsIn } from './word-search.ts';
 import type { Card } from './vault.ts';
 import type { SubjectLink } from './typeset.ts';
 
@@ -100,10 +101,13 @@ interface Entry {
   queryable: boolean;
   path: string;
   title: string;
+  /** Path, title and text as a search reads them: no accents, plain quotes. */
+  place: string;
+  name: string;
+  body: string;
   displayTitle: string;
   cardId: string | null;
   number: string | null;
-  body: string;
   tags: Set<string>;
   manuscript: boolean;
   indexSubject: boolean;
@@ -134,24 +138,28 @@ function reviewsOf(card: Card, text: string): ReviewItem[] | null {
 export class SearchIndex {
   private entries = new Map<string, Entry>();
   private linkIndex: LinkIndex | null = null;
+  private vocabulary: Set<string> | null = null;
 
-  clear() { this.entries.clear(); this.linkIndex = null; }
+  clear() { this.entries.clear(); this.linkIndex = null; this.vocabulary = null; }
 
   remove(id: string) {
-    if (this.entries.delete(id)) this.linkIndex = null;
+    if (this.entries.delete(id)) { this.linkIndex = null; this.vocabulary = null; }
   }
 
   update(card: Card, text: string) {
     const isNew = !this.entries.has(card.id);
+    this.vocabulary = null;
     this.entries.set(card.id, {
       kind: card.kind,
       queryable: !card.external && !card.id.startsWith(NOTEBAUER_FOLDER + '/') && card.id.split('/').every(visible),
       path: folded(pathOf(card.id)),
       title: folded(card.title),
+      place: plain(pathOf(card.id)),
+      name: plain(card.title),
       displayTitle: card.title,
       cardId: card.number ? folded(card.number) : null,
       number: card.number && validNumber(card.number) ? card.number : null,
-      body: folded(text),
+      body: plain(text),
       tags: new Set(tags(text).map(folded)),
       manuscript: card.manuscript,
       indexSubject: card.index_subject,
@@ -185,14 +193,14 @@ export class SearchIndex {
     if (!Array.isArray(tags) || tags.length > 20) throw new Error('Provide up to 20 tags.');
     const wanted = Array.from(tags, tag => term(tag).replace(/^#/, ''));
     if (wanted.includes('')) throw new Error('Provide nonempty tags.');
-    const phrase = term(match), content = term(body), type = term(kind);
+    const phrase = plain(term(match)), content = plain(term(body)), type = term(kind);
     const directory = term(folder).replace(/\/+$/, '');
     const cards = [];
     let skipped = 0;
     for (const [path, entry] of this.entries) {
       if (!entry.queryable || (type && entry.kind !== type)) continue;
       if (directory && !entry.path.startsWith(directory + '/')) continue;
-      if (phrase && !entry.title.includes(phrase) && !(entry.path + '.md').includes(phrase)) continue;
+      if (phrase && !entry.name.includes(phrase) && !(entry.place + '.md').includes(phrase)) continue;
       if (content && !entry.body.includes(content)) continue;
       if (!wanted.every(tag => entry.tags.has(tag))) continue;
       if (skipped++ < offset) continue;
@@ -202,93 +210,145 @@ export class SearchIndex {
     return { cards, hasMore: false };
   }
 
-  /** Cards matching every #tag and containing the remaining words as a phrase, sorted by ID. */
-  find(query: string, manuscripts: boolean | null): string[] {
+  /** Cards matching every #tag and filter, and holding every remaining word: the best first (`ranked`), or by ID
+   * when there are only filters. A search with no match tries again with the nearest words. */
+  find(query: string, manuscripts: boolean | null): { ids: string[]; ranked: boolean } {
     const wanted: string[] = [];
-    const words: string[] = [];
     const filters: Array<(entry: Entry) => boolean> = [];
-    for (const token of query.matchAll(/(?:^|\s)(?:(folder|type|source):(?:"([^"]+)"|(\S+))|(\S+))/gi)) {
-      const word = token[4];
-      if (token[1]) {
-        const value = folded(token[2] ?? token[3]);
-        switch (token[1].toLowerCase()) {
+    // A quoted phrase is stepped over, so "#not a tag" inside one stays words.
+    const words = query.replace(/((?:^|\s)["\u201c][^"\u201d]*["\u201d]?)|(?<!\S)(?:(folder|type|source):(?:"([^"]+)"|(\S+))|#(\S+))/gi,
+      (all, quoted, filter, long, short, tag) => {
+        if (quoted !== undefined) return all;
+        if (tag !== undefined) { wanted.push(folded(tag)); return ' '; }
+        const value = folded(long ?? short);
+        switch (filter.toLowerCase()) {
           case 'folder': {
             const prefix = value.replace(/^\/+|\/+$/g, '') + '/';
             filters.push(entry => entry.path.startsWith(prefix));
             break;
           }
           case 'type': filters.push(entry => entry.kind === value); break;
-          case 'source': filters.push(entry => entry.body.split('\n').some(line =>
-            /^(?:\[\d+\]\s*)?source(?: card)?:|^\[\^[^\]]+\]:/.test(line) && line.includes(value))); break;
+          case 'source': {
+            const source = plain(value);
+            filters.push(entry => entry.body.split('\n').some(line =>
+              /^(?:\[\d+\]\s*)?source(?: card)?:|^\[\^[^\]]+\]:/.test(line) && line.includes(source)));
+          }
         }
-      } else if (word.startsWith('#') && word.length > 1) wanted.push(folded(word.slice(1)));
-      else words.push(word);
-    }
-    const phrase = folded(words.join(' '));
-    const found: string[] = [];
-    for (const [id, entry] of this.entries) {
-      if ((manuscripts !== null && entry.manuscript !== manuscripts) || !filters.every(test => test(entry)) || !wanted.every(tag => entry.tags.has(tag))) continue;
-      if (!phrase || entry.path.includes(phrase) || entry.title.includes(phrase) || entry.cardId?.includes(phrase) || entry.body.includes(phrase)) found.push(id);
-    }
-    return found.sort();
+        return ' ';
+      });
+    const cards = [...this.entries].filter(([, entry]) => (manuscripts === null || entry.manuscript === manuscripts) &&
+      filters.every(test => test(entry)) && wanted.every(tag => entry.tags.has(tag)));
+    const terms = termsOf(words);
+    return terms.length ? { ids: this.rank(cards, terms).ids, ranked: true } : { ids: cards.map(([id]) => id).sort(), ranked: false };
   }
 
-  /** Go to Card (Swift's QuickOpen.rank): every word of the query must appear in the title, Zettel ID,
-   * path or text; the title itself or the ID first, then a title starting with the query, then a
-   * title word starting with it, then the title containing it, then an ID starting with it, then a
-   * title with every word, then the path; ties A–Z by title. `manuscripts` null searches both. */
+  /** Cards whose text holds exactly this, by ID: how the Reader finds the card a highlight made. Never a near match. */
+  containing(text: string): string[] {
+    const wanted = plain(text);
+    return [...this.entries].filter(([, entry]) => !entry.manuscript && entry.body.includes(wanted)).map(([id]) => id).sort();
+  }
+
+  /** Go to Card: every word of the query must appear in the title, Zettel ID, path or text (see `rank`).
+   * `manuscripts` null searches both. */
   quickOpen(query: string, manuscripts: boolean | null, limit = 40): string[] {
-    const words = folded(query).split(/\s+/).filter(Boolean);
-    if (!words.length) return [];
-    const phrase = words.join(' ');
-    const scored: { id: string; score: number; title: string }[] = [];
-    for (const [id, entry] of this.entries) {
-      if (manuscripts !== null && entry.manuscript !== manuscripts) continue;
-      const cardId = entry.cardId ?? '';
-      if (!words.every(word => entry.title.includes(word) || cardId.includes(word) || entry.path.includes(word) || entry.body.includes(word))) {
-        // Abbreviated titles come after all literal results, with closer matches first.
-        if (words.length === 1 && phrase.length >= 3) {
-          let at = -1;
-          for (const letter of phrase) {
-            at = entry.title.indexOf(letter, at + 1);
-            if (at < 0) break;
-          }
-          if (at >= 0) scored.push({ id, score: 8 + at, title: entry.displayTitle });
+    return this.lookUp(query, manuscripts, limit).ids;
+  }
+
+  /** As quickOpen, with the words that were looked for: those typed, or the nearest ones when none matched. */
+  lookUp(query: string, manuscripts: boolean | null, limit = 40): { ids: string[]; words: string[] } {
+    const terms = termsOf(query);
+    if (!terms.length) return { ids: [], words: [] };
+    const cards = [...this.entries].filter(([, entry]) => manuscripts === null || entry.manuscript === manuscripts);
+    const { ids, words } = this.rank(cards, terms);
+    if (terms.length === 1 && terms[0].length >= 3) {
+      // Abbreviated titles come after all other results, with closer matches first.
+      const found = new Set(ids);
+      const short: { id: string; at: number; title: string }[] = [];
+      for (const [id, entry] of cards) {
+        if (found.has(id)) continue;
+        let at = -1;
+        for (const letter of terms[0]) {
+          at = entry.name.indexOf(letter, at + 1);
+          if (at < 0) break;
         }
-        continue;
+        if (at >= 0) short.push({ id, at, title: entry.displayTitle });
       }
-      let score: number;
-      if (entry.title === phrase || cardId === phrase) score = 0;
-      else if (entry.title.startsWith(phrase)) score = 1;
-      else if (entry.title.split(/[^\p{L}\p{N}]+/u).some(word => word.startsWith(phrase))) score = 2;
-      else if (entry.title.includes(phrase)) score = 3;
-      else if (cardId.startsWith(phrase)) score = 4;
-      else if (words.every(word => entry.title.includes(word))) score = 5;
-      else if (entry.path.includes(phrase)) score = 6;
-      else score = words.length > 1 && entry.body.includes(phrase) ? 6.5 : 7;
-      scored.push({ id, score, title: entry.displayTitle });
+      ids.push(...short.sort((a, b) => a.at - b.at || standardOrder.compare(a.title, b.title)).map(item => item.id));
     }
-    return scored.sort((a, b) => a.score - b.score || standardOrder.compare(a.title, b.title)).slice(0, limit).map(item => item.id);
+    return { ids: ids.slice(0, limit), words };
+  }
+
+  /** The cards holding every term, best first: the title itself or the ID, then a title starting with the words, a
+   * title word starting with them, the title containing them, an ID starting with them, a title with every word (ties
+   * A–Z), then the path, then the text, where the cards with most to say about the rarer words lead. */
+  private rank(cards: Array<[string, Entry]>, terms: string[]): { ids: string[]; words: string[] } {
+    const typed = this.score(cards, terms.map(term => [term]));
+    if (typed.length) return { ids: typed, words: terms };
+    // Nothing as typed: a word no card has may be a slip, and one they do have may end differently.
+    const near = terms.map(term => {
+      if (term.includes(' ')) return [term];
+      const known = cards.some(([, entry]) => entry.name.includes(term) || entry.place.includes(term) || entry.body.includes(term) || entry.cardId?.includes(term));
+      if (known) return stem(term) === term ? [term] : [term, stem(term)];
+      this.vocabulary ??= new Set([...this.entries.values()].flatMap(entry => [...new Set([...wordsIn(entry.name), ...wordsIn(entry.body)])]));
+      return nearWords(term, this.vocabulary);
+    });
+    if (near.some(words => !words.length)) return { ids: [], words: terms };
+    return { ids: this.score(cards, near), words: near.flat() };
+  }
+
+  /** `rank` for terms that may each be written several ways. */
+  private score(cards: Array<[string, Entry]>, terms: string[][]): string[] {
+    const phrase = terms.map(term => term[0]).join(' ');
+    const matched: Array<{ id: string; entry: Entry; counts: number[] }> = [];
+    let length = 0;
+    const having = terms.map(() => 0);
+    for (const [id, entry] of cards) {
+      const has = (word: string) => entry.name.includes(word) || (entry.cardId ?? '').includes(word) || entry.place.includes(word) || entry.body.includes(word);
+      const found = terms.map(term => term.some(has));
+      found.forEach((yes, at) => { if (yes) having[at] += 1; });
+      if (!found.every(Boolean)) continue;
+      length += entry.body.length;
+      matched.push({ id, entry, counts: terms.map(term => term.reduce((sum, word) => sum + mentions(entry.body, word), 0)) });
+    }
+    const usual = length / Math.max(1, matched.length) || 1;
+    const worth = having.map(count => Math.log(1 + cards.length / Math.max(1, count)));
+    return matched.map(({ id, entry, counts }) => {
+      const { name, place } = entry;
+      const cardId = entry.cardId ?? '';
+      let tier: number;
+      if (name === phrase || cardId === phrase) tier = 0;
+      else if (name.startsWith(phrase)) tier = 1;
+      else if (name.split(/[^\p{L}\p{N}]+/u).some(word => word.startsWith(phrase))) tier = 2;
+      else if (name.includes(phrase)) tier = 3;
+      else if (cardId.startsWith(phrase)) tier = 4;
+      else if (terms.every(term => term.some(word => name.includes(word)))) tier = 5;
+      else if (place.includes(phrase)) tier = 6;
+      else tier = terms.length > 1 && entry.body.includes(phrase) ? 6.5 : 7;
+      // A long card isn't better for repeating a word in passing.
+      const says = tier < 6 ? 0 : counts.reduce((sum, count, at) => sum + worth[at] * (count / (count + .5 + .7 * entry.body.length / usual)
+        + (terms[at].some(word => name.includes(word)) ? 1 : 0)), 0);
+      return { id, tier, says, title: entry.displayTitle };
+    }).sort((a, b) => a.tier - b.tier || b.says - a.says || standardOrder.compare(a.title, b.title) || (a.id < b.id ? -1 : 1)).map(item => item.id);
   }
 
   /** Cards that fit a piece of writing, best first: those sharing its rarest words, a word in the title
    * counting double. One common word in common is no fit, so it takes two, or one that few cards have (a few more, when it is in the title). */
   fitting(text: string, limit = 12): string[] {
-    const words = [...new Set(folded(text).split(/[^\p{L}\p{N}]+/u).filter(word => word.length > 3 && !COMMON.has(word))
-      .map(word => word.replace(/(?<=.{4})(?:ing|ed|es|s)$/u, '')))].slice(-24);
+    const words = [...new Set(plain(text).split(/[^\p{L}\p{N}]+/u).filter(word => word.length > 3 && !COMMON.has(word))
+      .map(stem))].slice(-24);
     const cards = [...this.entries].filter(([, entry]) => entry.queryable && !entry.manuscript && !entry.flashcard && !entry.indexSubject);
     const scores = new Map<string, { score: number; hits: number; rare: boolean }>();
     for (const word of words) {
       const starts = new RegExp(`(?<![\\p{L}\\p{N}])${word}`, 'u');
       const has = (text: string) => text.includes(word) && starts.test(text);
-      const having = cards.filter(([, entry]) => has(entry.title) || has(entry.body));
+      const having = cards.filter(([, entry]) => has(entry.name) || has(entry.body));
       if (!having.length || having.length > Math.max(4, cards.length / 3)) continue;
       const weight = Math.log(1 + cards.length / having.length);
       for (const [id, entry] of having) {
         const found = scores.get(id) ?? { score: 0, hits: 0, rare: false };
-        found.score += has(entry.title) ? weight * 2 : weight;
+        found.score += has(entry.name) ? weight * 2 : weight;
         found.hits += 1;
-        found.rare ||= having.length <= 3 || (has(entry.title) && having.length <= cards.length / 20);
+        found.rare ||= having.length <= 3 || (has(entry.name) && having.length <= cards.length / 20);
         scores.set(id, found);
       }
     }
@@ -358,8 +418,8 @@ export class SearchIndex {
   }
 
   indexSubjects(query: string): Subject[] {
-    const wanted = folded(query.trim());
-    return [...this.entries].filter(([, entry]) => entry.indexSubject && (entry.title.includes(wanted) || entry.body.includes(wanted)))
+    const wanted = plain(query.trim());
+    return [...this.entries].filter(([, entry]) => entry.indexSubject && (entry.name.includes(wanted) || entry.body.includes(wanted)))
       .map(([id, entry]) => ({ id, links: this.resolveSubjectLinks(entry.path, entry.links) }));
   }
 

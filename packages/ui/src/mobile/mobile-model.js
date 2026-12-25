@@ -21,7 +21,7 @@ const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'bas
 export function visibleCards(cards, { folder = null, matches = null } = {}) {
   return cards
     .filter(card => !card.manuscript && !card.flashcard && (folder == null || parentOf(card.id) === folder) && (!matches || matches.has(card.id)))
-    .sort((a, b) => collator.compare(a.number ?? `~${a.title}`, b.number ?? `~${b.title}`) || collator.compare(a.id, b.id));
+    .sort((a, b) => (matches?.ranked ? matches.get(a.id) - matches.get(b.id) : 0) || collator.compare(a.number ?? `~${a.title}`, b.number ?? `~${b.title}`) || collator.compare(a.id, b.id));
 }
 
 /** Folders as the sidebar lists them: sorted, indented by depth, Workspaces left out. */
