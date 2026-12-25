@@ -15,7 +15,7 @@ function rgba(hex, alpha) {
 }
 
 /** The Reader's book view. `settings`: { mode: 'scroll' | 'pages', face, scale, width }. */
-const BookPages = forwardRef(function BookPages({ id, base, book, startChapter, marks, activeMark, settings, showContents,
+const BookPages = forwardRef(function BookPages({ id, base, book, startChapter, marks, activeMark, settings, showContents, touch = false,
   onSelect, onPassage, onDismiss, onOffsets, onError }, ref) {
   const frame = useRef(null);
   const [chapter, setChapter] = useState(() => {
@@ -39,7 +39,7 @@ const BookPages = forwardRef(function BookPages({ id, base, book, startChapter, 
     call('configure', {
       bg: css('--paper') || (dark ? '#1E1E1E' : '#FBFBFA'), fg: css('--ink') || (dark ? '#E2E2E2' : '#222222'),
       accent: css('--accent') || (dark ? '#6CB6FF' : '#2F6FC2'), selection: dark ? 'rgba(140,170,255,0.35)' : 'rgba(60,110,230,0.22)',
-      font: face === 'sans' ? SANS : SERIF, size: 18 * scale, line: 1.6, width: (BOOK_WIDTHS[width] ?? 680) * scale, mode,
+      font: face === 'sans' ? SANS : SERIF, size: 18 * scale, line: 1.6, width: (BOOK_WIDTHS[width] ?? 680) * scale, mode: touch ? 'scroll' : mode, touch,
     });
   }
 
@@ -54,6 +54,7 @@ const BookPages = forwardRef(function BookPages({ id, base, book, startChapter, 
   function go(index, fragment = null, atEnd = false, then = null) {
     if (index < 0 || index >= book.chapters.length) return;
     onDismiss();
+    if (touch) onSelect(null);
     const done = () => {
       if (fragment) call('revealFragment', fragment);
       else if (atEnd) call('revealEnd');
@@ -116,6 +117,7 @@ const BookPages = forwardRef(function BookPages({ id, base, book, startChapter, 
           break;
         }
         case 'tap': current.onSelect(null); current.onPassage({ highlight: message.id, anchor: anchorOf(message.rect) }); break;
+        case 'unselected': current.onSelect(null); break;
         case 'clear': current.onSelect(null); current.onDismiss(); break;
         case 'scrolled': current.onDismiss(); break;
         case 'edge':
@@ -158,7 +160,7 @@ const BookPages = forwardRef(function BookPages({ id, base, book, startChapter, 
       </ul>
     </nav>}
     <div className="book-stage">
-      <iframe ref={frame} className="book-frame" title="Manuscript" src={chapterUrl(chapter)} sandbox="allow-scripts" />
+      <iframe ref={frame} className="book-frame" title={touch ? "Book" : "Manuscript"} src={chapterUrl(chapter)} sandbox="allow-scripts" />
       <div className="book-chapter-bar">
         <button disabled={chapter === 0} onClick={() => go(chapter - 1)}>‹ Previous</button>
         <span aria-label="Chapter">{chapterTitle}</span>

@@ -210,6 +210,11 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
       setPassage(current => current?.selection ? null : current);
     }
   }, [touch]);
+  // On touch the actions stay while words are chosen (scrolling moves the page, not the choice) and while a note is typed.
+  const dismissBookPassage = () => {
+    if (touch && document.activeElement?.closest('.reader-highlight-menu')) return;
+    setPassage(current => (touch && current?.selection ? current : null));
+  };
   const displayedPage = useCallback(number => {
     setPage(number);
     rememberPage(id, number);
@@ -650,7 +655,8 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
         page={page} label={label} navigate={navigate} zoom={zoom} changeZoom={setZoom} find={findPassage} status={setStatus}>
         <button className="m-icon" aria-label="Figure Tool" aria-pressed={figureMode} disabled={busy} onClick={chooseFigure}><Glyph name="rectangle" size={20} /></button>
         {!expanded && <button className="m-icon" aria-label="Highlights" onClick={() => { setPassage(null); setMarksOpen(true); }}><Glyph name="mark" size={20} />{highlights.length > 0 && <small>{highlights.length}</small>}</button>}
-      </PdfControls> : <span className="m-spacer" />}
+      </PdfControls> : isBook && bookInfo && record?.citation ? <touch.BookControls book={bookInfo.book} view={bookView} settings={bookSettings} change={changeBook}
+        highlights={expanded ? null : highlights.length} showHighlights={() => { setPassage(null); setMarksOpen(true); }} /> : <span className="m-spacer" />}
       {toggleExpanded && <button className="m-icon" aria-label={expanded ? 'Read Beside Card' : 'Expand Reader'} onClick={toggleExpanded}><Glyph name="fullscreen" size={19} /></button>}
       {(expanded || toggleExpanded) && <button className="m-icon" aria-label="Close Reader" onClick={close}><Glyph name="close" size={19} /></button>}
     </header> : <header className="reader-toolbar">
@@ -718,8 +724,8 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
         <div className="reader-document">
           {isBook ? bookInfo && <BookPages ref={bookView} id={id} base={bookInfo.base} book={bookInfo.book}
             startChapter={(() => { const mark = record?.highlights?.find(item => item.id === source.highlight); return mark ? mark.pageIndex : source.page ? source.page - 1 : undefined; })()}
-            marks={highlights} activeMark={activeMark} settings={bookSettings} showContents={bookSettings.contents}
-            onSelect={selectPassage} onPassage={openPassage} onDismiss={() => setPassage(null)}
+            marks={highlights} activeMark={activeMark} settings={bookSettings} showContents={!touch && bookSettings.contents} touch={Boolean(touch)}
+            onSelect={selectPassage} onPassage={openPassage} onDismiss={dismissBookPassage}
             onOffsets={offsets => setPositions(current => ({ ...current, ...offsets }))} onError={setStatus} /> : <>
           {documentPdf && <ReaderPages onZoom={touch ? setZoom : null} zoom={zoom} match={match} pdf={documentPdf} initial={initial} jump={jump}
             marks={highlights} activeMark={activeMark} onPage={displayedPage} onSelect={selectPassage} onError={setStatus}

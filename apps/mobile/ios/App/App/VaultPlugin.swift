@@ -17,6 +17,7 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
         CAPPluginMethod(name: "addonToken", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "addonSearch", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "fs", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "openBook", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "readRecovery", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "writeRecovery", returnType: CAPPluginReturnPromise),
     ]
@@ -173,6 +174,21 @@ final class NotebauerVaultPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerD
             return
         }
         run(op, args, wanted, call, on: ["tree", "readTexts"].contains(op) ? looking : queue)
+    }
+
+    /// An EPUB in the vault, opened for the Reader; answers where its chapters are served (BookServer.swift).
+    @objc func openBook(_ call: CAPPluginCall) {
+        let wanted = call.getInt("token"), script = call.getString("script") ?? ""
+        queue.async {
+            guard let root = self.root, self.token == wanted else { return call.reject("The vault is no longer open.") }
+            do {
+                let url = try self.resolve(call.getString("id") ?? "", in: root)
+                guard url.pathExtension.lowercased() == "epub" else { throw Failure(message: "This book can't be read.") }
+                try self.inside(url, root: root)
+                let data = try self.coordinate(reading: url) { try Data(contentsOf: $0) }
+                call.resolve(["base": try BookServer.shared.open(data, script: script)])
+            } catch { call.reject((error as? Failure)?.message ?? error.localizedDescription) }
+        }
     }
 
     // MARK: iCloud

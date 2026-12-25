@@ -29,7 +29,7 @@ import { IMAGE_FORMATS, locateAsset, stageImages } from '@notebauer/core/assets.
 import { canvasGrayscaler } from '../platform/gray-image.ts';
 import { saveAs, saveAsOutside } from '@notebauer/core/save-as.ts';
 import { Vault } from '@notebauer/core/vault.ts';
-import { imageMarkdown, renameAttachment, saveImage } from '@notebauer/core/attachments.ts';
+import { imageMarkdown, saveReading, renameAttachment, saveImage } from '@notebauer/core/attachments.ts';
 import { bibliographyCards, zoteroBibliography, zoteroCollections, zoteroLibraries, zoteroSearch, zoteroSource, zoteroPassages } from '@notebauer/core/zotero.ts';
 import { storeWebSource, createSnapshotCard, snapshotJob, snapshotOf, validateClip } from '@notebauer/core/capture.ts';
 import webSnapshot from '@notebauer/core/web-snapshot.typ?raw';
@@ -379,6 +379,13 @@ const commands = {
     const image = await saveImage(current.vault.fs, String(name ?? ''), bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
     await report(current, [image], false);
     return imageMarkdown(image, id || 'Draft.md');
+  },
+  /** A PDF or book picked on iPhone or iPad: copied into Attachments; returns its path. */
+  async add_reading({ vaultKey, name, bytes }) {
+    const current = active(vaultKey);
+    const path = await saveReading(current.vault.fs, String(name ?? ''), bytes);
+    await report(current, [path], false);
+    return path;
   },
   /** A picture the interface can't read itself, as JPEG (on a Mac); null when the system can't either. */
   picture_jpeg: async ({ bytes }) => (await bridge().pictureJpeg?.(bytes)) ?? null,

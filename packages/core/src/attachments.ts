@@ -151,11 +151,20 @@ export async function renameAttachment(vault: Vault, id: string, name: string): 
  * file) and returns its vault path. Names keep the file's own words; path characters are dropped.
  */
 export async function saveImage(fs: FileSystem, picked: string, bytes: Uint8Array): Promise<string> {
+  return save(fs, picked, bytes, ext => IMAGE_FORMATS.has(ext), 'an image Notebauer can show (PNG, JPEG, GIF, WebP or SVG)', 'Image');
+}
+
+/** Copies a PDF or book picked on this device into Attachments; its path in the vault. */
+export async function saveReading(fs: FileSystem, picked: string, bytes: Uint8Array): Promise<string> {
+  return save(fs, picked, bytes, ext => ext === 'pdf' || ext === 'epub', 'a PDF or an EPUB book', 'Book');
+}
+
+async function save(fs: FileSystem, picked: string, bytes: Uint8Array, takes: (ext: string) => boolean, what: string, unnamed: string): Promise<string> {
   const fileName = picked.split(/[\\/]/).pop() ?? '';
   const dot = fileName.lastIndexOf('.');
   const ext = dot > 0 ? fileName.slice(dot + 1).toLowerCase() : '';
-  if (!IMAGE_FORMATS.has(ext)) throw new Error(`${fileName} is not an image Notebauer can show (PNG, JPEG, GIF, WebP or SVG).`);
-  const stem = fileName.slice(0, dot).replace(/[\\/:\u0000-\u001f]/g, ' ').replace(/^\.+/, '').trim() || 'Image';
+  if (!takes(ext)) throw new Error(`${fileName} is not ${what}.`);
+  const stem = fileName.slice(0, dot).replace(/[\\/:\u0000-\u001f]/g, ' ').replace(/^\.+/, '').trim() || unnamed;
   const info = await fs.stat('Attachments');
   if (!info) await fs.mkdir('Attachments');
   else if (info.kind !== 'directory') throw new Error('Attachments must be a folder inside the vault.');
@@ -166,7 +175,7 @@ export async function saveImage(fs: FileSystem, picked: string, bytes: Uint8Arra
       return path;
     } catch (error) {
       if (!(error instanceof ExistsError)) throw error;
-      // The same picture added again is the one already there.
+      // The same file added again is the one already there.
       const there = await fs.readBytes(path).catch(() => null);
       if (there?.length === bytes.length && there.every((byte, i) => byte === bytes[i])) return path;
     }

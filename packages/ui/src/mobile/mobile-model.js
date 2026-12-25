@@ -73,10 +73,10 @@ export function displayTitle(id, text) {
   return heading || (id ?? '').split('/').pop().replace(/\.md$/i, '') || 'New Card';
 }
 
-/** Read a PDF…: the vault's PDFs (Swift's PadPDFPicker: PDFs only, filtered by path, sorted). */
+/** Books and PDFs: what the Reader opens, filtered by path, sorted. */
 export function pdfChoices(files, query = '') {
   const words = query.trim().toLowerCase();
-  return files.filter(file => /\.pdf$/i.test(file.path) && (!words || file.path.toLowerCase().includes(words)))
+  return files.filter(file => /\.(pdf|epub)$/i.test(file.path) && (!words || file.path.toLowerCase().includes(words)))
     .sort((a, b) => collator.compare(a.path, b.path))
     .map(file => ({ path: file.path, name: file.path.split('/').pop(), folder: file.path.includes('/') ? file.path.slice(0, file.path.lastIndexOf('/')) : '' }));
 }

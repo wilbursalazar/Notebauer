@@ -17,6 +17,7 @@ private class NotebauerBridgeViewController: CAPBridgeViewController {
     override func webViewConfiguration(for instanceConfiguration: InstanceConfiguration) -> WKWebViewConfiguration {
         let configuration = super.webViewConfiguration(for: instanceConfiguration)
         configuration.dataDetectorTypes = []
+        configuration.setURLSchemeHandler(BookServer.shared, forURLScheme: BookServer.scheme)
         if #available(iOS 17.0, *) { configuration.allowsInlinePredictions = true }
         if #available(iOS 18.0, *) { configuration.writingToolsBehavior = .complete }
         return configuration
@@ -127,7 +128,7 @@ private class NotebauerBridgeViewController: CAPBridgeViewController {
         ("Search Library", "f", [.command, .alternate], "f", "KeyF"),
         ("Cite Source", "f", [.command, .shift], "F", "KeyF"),
         ("Maps", "b", [.command, .alternate], "b", "KeyB"),
-        ("Read a PDF", "r", [.command, .alternate], "r", "KeyR"),
+        ("Books and PDFs", "r", [.command, .alternate], "r", "KeyR"),
         ("Show or Hide Sidebar", "s", [.command, .control], "s", "KeyS"),
         ("Save", "s", .command, "s", "KeyS"),
         ("Save PDF", "e", [.command, .shift], "E", "KeyE"),

@@ -217,12 +217,12 @@ html:not(.nb-cursor) .m-app .cm-tooltip:has(.nb-format-tooltip), html:not(.nb-cu
 .m-reader .m-sheet .reader-card-prompt .actions button { min-height: 44px; padding: 0 14px; font-size: 16px; }
 .m-app:has(.reader-highlight-docked) .m-status, .m-reader:has(.reader-highlight-docked) .reader-status { bottom: calc(120px + env(safe-area-inset-bottom)); }
 .m-reader .reader-capture label:first-child { display: none; } /* the passage's own bar has the colours */
-.m-reader .m-sheet .reader-citation { display: grid; gap: 14px; padding: 4px 20px 20px; }
-.m-reader .m-sheet .reader-citation h2 { margin: 0; font-size: 16px; font-weight: 400; color: var(--m-secondary); }
-.m-reader .m-sheet .reader-citation label { display: grid; gap: 5px; font-size: 14px; color: var(--m-secondary); }
-.m-reader .m-sheet .reader-citation input { width: 100%; min-height: 44px; padding: 0 12px; box-sizing: border-box; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--m-text) 8%, transparent); color: var(--m-text); font-size: 17px; }
-.m-reader .m-sheet .reader-citation .actions [type='button'] { display: none; }
-.m-reader .m-sheet .reader-citation .primary { width: 100%; min-height: 48px; border-radius: 12px; background: var(--m-accent); color: var(--on-accent, #fff); font-size: 17px; font-weight: 600; }
+.m-reader .reader-citation { display: grid; gap: 14px; padding: 4px 20px 20px; }
+.m-reader .reader-citation h2 { margin: 0; font-size: 16px; font-weight: 400; color: var(--m-secondary); }
+.m-reader .reader-citation label { display: grid; gap: 5px; font-size: 14px; color: var(--m-secondary); }
+.m-reader .reader-citation input { width: 100%; min-height: 44px; padding: 0 12px; box-sizing: border-box; border: 0; border-radius: 10px; background: color-mix(in srgb, var(--m-text) 8%, transparent); color: var(--m-text); font-size: 17px; }
+.m-reader .reader-citation .actions [type='button'] { display: none; }
+.m-reader .reader-citation .primary { width: 100%; min-height: 48px; border-radius: 12px; background: var(--m-accent); color: var(--on-accent, #fff); font-size: 17px; font-weight: 600; }
 
 /* Word goals and compiling a manuscript. */
 .m-manuscript-footer { align-items: center; white-space: nowrap; }
@@ -373,3 +373,16 @@ html:not(.nb-cursor) .m-app .cm-tooltip:has(.nb-format-tooltip), html:not(.nb-cu
 .m-sheet .m-research .m-research-title, .m-sheet .m-research-add input { min-height: 44px; font-size: 16px; }
 .m-sheet .m-research-actions button { min-height: 44px; padding: 0 10px; font-size: 15px; }
 .m-sheet .m-research-passage { font-size: 15px; }
+
+/* Books. */
+.m-books { padding-bottom: 16px; }
+.m-accent-row { color: var(--m-accent); }
+.m-reader .book-pages { grid-template-columns: 1fr; }
+.m-reader .book-chapter-bar { min-height: 44px; padding: 0 8px env(safe-area-inset-bottom); font-size: 14px; }
+.m-reader .book-chapter-bar button { min-height: 44px; padding: 0 8px; font-size: 15px; color: var(--m-accent); }
+.m-reader .book-chapter-bar button:disabled { opacity: .35; }
+.m-reader .reader > .reader-citation { max-width: 520px; padding-top: 20px; }
+.m-book-size { display: flex; margin: 4px 12px 14px; }
+.m-book-size button { flex: 1; min-height: 44px; font-size: 15px; color: var(--m-accent); }
+.m-book-size button:last-child { font-size: 24px; }
+.m-book-size .m-secondary { color: var(--m-secondary); font-variant-numeric: tabular-nums; }

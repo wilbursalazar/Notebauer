@@ -20,6 +20,7 @@ interface VaultPlugin {
   choose(): Promise<{ vault: OpenedVault | null }>;
   restore(): Promise<{ vault: OpenedVault | null }>;
   fs(request: { token: number; op: string; args: unknown[] }): Promise<{ value: unknown }>;
+  openBook(request: { token: number; id: string; script: string }): Promise<{ base: string }>;
   readRecovery(request: { key: string }): Promise<{ text: string | null }>;
   writeRecovery(request: { key: string; text: string | null }): Promise<void>;
 }
@@ -88,6 +89,7 @@ export const capacitorBridge: UniversalBridge = {
     return op === 'readBytes' ? fromBase64(value as string) : value;
   },
   ...(Capacitor.getPlatform() === 'ios' && {
+    openBook: async (token: number, id: string, script: string) => (await Vault.openBook({ token, id, script })).base,
     addonSearchHosts: { ...searchHosts, ...accountHosts },
     async addonToken(token: number, id: string, value: string | null) {
       if (token !== current) throw new Error('The vault is no longer open.');

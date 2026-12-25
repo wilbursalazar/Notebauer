@@ -60,3 +60,18 @@ test('an image picked from the "/" menu is copied into Attachments and linked fr
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test('a PDF or book added from Files is copied into Attachments once', async () => {
+  const { saveReading } = await import('./attachments.ts');
+  const root = await mkdtemp(path.join(tmpdir(), 'nb-book-'));
+  try {
+    const fs = await nodeFileSystem(root);
+    const bytes = new Uint8Array([80, 75, 3]);
+    assert.equal(await saveReading(fs, 'Two Boxes.EPUB', bytes), 'Attachments/Two Boxes.epub');
+    assert.equal(await saveReading(fs, 'Two Boxes.epub', bytes), 'Attachments/Two Boxes.epub');
+    assert.equal(await saveReading(fs, 'Two Boxes.epub', new Uint8Array([1])), 'Attachments/Two Boxes 2.epub', 'never replaces a file');
+    await assert.rejects(saveReading(fs, 'photo.png', bytes), /not a PDF or an EPUB book/);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

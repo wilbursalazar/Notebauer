@@ -38,7 +38,7 @@
     r.setProperty('--k-bg', c.bg); r.setProperty('--k-fg', c.fg); r.setProperty('--k-accent', c.accent); r.setProperty('--k-sel', c.selection);
     r.setProperty('--k-font', c.font); r.setProperty('--k-size', c.size + 'px'); r.setProperty('--k-line', String(c.line));
     r.setProperty('--k-width', c.width + 'px');
-    K.mode = c.mode;
+    K.mode = c.mode; K.touch = Boolean(c.touch);
     document.documentElement.classList.toggle('notebauer-pages', c.mode === 'pages');
     K.layout();
   };
@@ -159,14 +159,16 @@
 
   // ---------- Selections and clicks ----------
   K.spine = 0;
-  document.addEventListener('mouseup', (event) => setTimeout(() => {
+  function reportSelection() {
     const sel = window.getSelection();
-    if (sel && sel.rangeCount && !sel.isCollapsed && sel.toString().trim()) {
-      const range = sel.getRangeAt(0);
-      post({ type: 'selection', text: sel.toString(), cfi: K.cfiFor(range, K.spine), rect: rectOf(range), offset: offsetOf(range),
-             page: lastBefore(K.pages, range.startContainer), toc: lastBefore(K.toc, range.startContainer) });
-      return;
-    }
+    if (!sel || !sel.rangeCount || sel.isCollapsed || !sel.toString().trim()) return false;
+    const range = sel.getRangeAt(0);
+    post({ type: 'selection', text: sel.toString(), cfi: K.cfiFor(range, K.spine), rect: rectOf(range), offset: offsetOf(range),
+           page: lastBefore(K.pages, range.startContainer), toc: lastBefore(K.toc, range.startContainer) });
+    return true;
+  }
+  document.addEventListener('mouseup', (event) => setTimeout(() => {
+    if (reportSelection()) return;
     const caret = document.caretRangeFromPoint(event.clientX, event.clientY);
     if (caret) {
       for (const [id, h] of K.ranges) {
@@ -175,6 +177,13 @@
     }
     post({ type: 'clear' });
   }, 0));
+  // On iPhone and iPad words are chosen by holding them and moving the handles, with no mouse to let go of.
+  let choosing = 0;
+  document.addEventListener('selectionchange', () => {
+    if (!K.touch) return;
+    clearTimeout(choosing);
+    choosing = setTimeout(() => { if (!reportSelection()) post({ type: 'unselected' }); }, 250);
+  });
   window.addEventListener('scroll', () => post({ type: 'scrolled' }), { passive: true });
   K.clearSelection = () => { const s = window.getSelection(); if (s) s.removeAllRanges(); };
 

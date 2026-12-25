@@ -53,9 +53,9 @@ test('a card’s title: its heading after any frontmatter, else its name', () =>
   assert.equal(displayTitle(null, ''), 'New Card');
 });
 
-test('Read a PDF lists PDFs only, sorted and filtered by path', () => {
-  const files = [{ path: 'Attachments/b.pdf' }, { path: 'Books/Eco.epub' }, { path: 'Attachments/A 2.pdf' }, { path: 'Attachments/A 10.pdf' }, { path: 'top.PDF' }];
-  assert.deepEqual(pdfChoices(files).map(file => file.path), ['Attachments/A 2.pdf', 'Attachments/A 10.pdf', 'Attachments/b.pdf', 'top.PDF']);
+test('Books and PDFs lists what the Reader opens, sorted and filtered by path', () => {
+  const files = [{ path: 'Attachments/b.pdf' }, { path: 'Books/Eco.epub' }, { path: 'Attachments/A 2.pdf' }, { path: 'Attachments/A 10.pdf' }, { path: 'top.PDF' }, { path: 'Attachments/plan.png' }];
+  assert.deepEqual(pdfChoices(files).map(file => file.path), ['Attachments/A 2.pdf', 'Attachments/A 10.pdf', 'Attachments/b.pdf', 'Books/Eco.epub', 'top.PDF']);
   assert.deepEqual(pdfChoices(files, ' a 1').map(file => file.name), ['A 10.pdf']);
   assert.deepEqual(pdfChoices(files, 'top')[0], { path: 'top.PDF', name: 'top.PDF', folder: '' });
 });

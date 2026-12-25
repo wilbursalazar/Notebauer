@@ -287,8 +287,8 @@ if (!process.versions.electron) {
       sheet.destroy();
       await waitFor(`Boolean(document.querySelector('.m-cards .m-back'))`, 'the card list');
       await run(`document.querySelector('.m-cards .m-back').click(); 0`);
-      await waitFor(`[...document.querySelectorAll('.m-sidebar button')].some(e => e.textContent.endsWith('Read a PDF…'))`, 'Read a PDF in the library');
-      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.endsWith('Read a PDF…')).click(); 0`);
+      await waitFor(`[...document.querySelectorAll('.m-sidebar button')].some(e => e.textContent.endsWith('Books and PDFs'))`, 'Books and PDFs in the library');
+      await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.endsWith('Books and PDFs')).click(); 0`);
       await waitFor(`[...document.querySelectorAll('.m-sheet button')].some(e => e.textContent.startsWith('Reading list.pdf'))`, 'the PDF list');
       await shot('phone-pdfs');
       await run(`[...document.querySelectorAll('.m-sheet button')].find(e => e.textContent.startsWith('Reading list.pdf')).click(); 0`);
@@ -347,6 +347,65 @@ if (!process.versions.electron) {
       await waitFor(`document.querySelector('.m-app').dataset.screen === 'library'`, 'back from the Reader to the library');
       results.readerBack = true;
       await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.includes('All Cards')).click(); 0`);
+      // Books: added from Files, opened in the Reader with its own controls, a held passage becomes a card.
+      try {
+        const zipOf = files => {
+          const { crc32 } = require('node:zlib'), locals = [], centrals = [];
+          let offset = 0;
+          for (const [name, text] of Object.entries(files)) {
+            const data = Buffer.from(text), title = Buffer.from(name), local = Buffer.alloc(30), central = Buffer.alloc(46);
+            local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt32LE(crc32(data) >>> 0, 14); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(data.length, 22); local.writeUInt16LE(title.length, 26);
+            central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt32LE(crc32(data) >>> 0, 16); central.writeUInt32LE(data.length, 20); central.writeUInt32LE(data.length, 24); central.writeUInt16LE(title.length, 28); central.writeUInt32LE(offset, 42);
+            locals.push(local, title, data); centrals.push(central, title); offset += 30 + title.length + data.length;
+          }
+          const directory = Buffer.concat(centrals), end = Buffer.alloc(22), count = Object.keys(files).length;
+          end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(count, 8); end.writeUInt16LE(count, 10); end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
+          return Buffer.concat([...locals, directory, end]);
+        };
+        const xhtml = body => `<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>x</title></head><body>${body}</body></html>`;
+        const book = zipOf({
+          mimetype: 'application/epub+zip',
+          'META-INF/container.xml': '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+          'content.opf': '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Two Boxes</dc:title><dc:creator>Test Author</dc:creator><dc:date>2020</dc:date></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/><item id="a" href="a.xhtml" media-type="application/xhtml+xml"/><item id="b" href="b c.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="a"/><itemref idref="b"/></spine></package>',
+          'nav.xhtml': '<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body><nav epub:type="toc"><ol><li><a href="a.xhtml">Before</a></li><li><a href="b%20c.xhtml">The Slip Box</a></li></ol></nav></body></html>',
+          'a.xhtml': xhtml('<h1>Before</h1><p>First chapter.</p>'), 'b c.xhtml': xhtml('<h1>The Slip Box</h1><p>Luhmann kept two boxes for his notes.</p>'),
+        });
+        await waitFor(`Boolean(document.querySelector('.m-cards .m-back'))`, 'the list');
+        await run(`document.querySelector('.m-cards .m-back').click(); 0`);
+        await waitFor(`Boolean(document.querySelector('.m-sidebar'))`, 'the library');
+        await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.endsWith('Books and PDFs')).click(); 0`);
+        await waitFor(`Boolean(document.querySelector('.m-sheet input[type=file]'))`, 'Add from Files');
+        await shot('phone-books');
+        await run(`(() => { const input = document.querySelector('.m-sheet input[type=file]'), data = new DataTransfer();
+          data.items.add(new File([Uint8Array.from(atob(${JSON.stringify(book.toString('base64'))}), c => c.charCodeAt(0))], 'Two Boxes.epub')); input.files = data.files; input.dispatchEvent(new Event('change', { bubbles: true })); })(); 0`);
+        await waitFor(`document.querySelector('form.reader-citation input')?.value === 'Author'`, 'the book, its citation filled in');
+        await shot('phone-book-citation');
+        await run(`document.querySelector('form.reader-citation').requestSubmit(); 0`);
+        await waitFor(`Boolean(document.querySelector('.reader-touch-bar [aria-label="Contents"]')) && Boolean(document.querySelector('.book-frame'))`, 'the book');
+        const frameWith = async words => { for (let i = 0; i < 80; i++) { const frame = page.mainFrame.framesInSubtree.find(item => item.url.startsWith('notebauer://book/'));
+          if (frame && await frame.executeJavaScript(`Boolean(window.notebauer) && document.body.innerText.includes(${JSON.stringify(words)})`).catch(() => false)) return frame; await wait(100); } throw new Error(`No chapter with “${words}”`); };
+        await frameWith('First chapter');
+        await run(`document.querySelector('.reader-touch-bar [aria-label="Contents"]').click(); 0`);
+        await run(`[...document.querySelectorAll('.m-sheet li button')].find(e => e.textContent === 'The Slip Box').click(); 0`);
+        const frame = await frameWith('Luhmann');
+        await wait(300);
+        await frame.executeJavaScript(`(() => { const text = document.querySelector('p').firstChild, range = document.createRange(); range.setStart(text, 8); range.setEnd(text, 22); getSelection().removeAllRanges(); getSelection().addRange(range); })(); 0`);
+        await waitFor(`[...document.querySelectorAll('.reader-highlight-docked button')].some(e => e.textContent === 'Card' && !e.disabled)`, 'the passage actions, with no mouse');
+        await shot('phone-book');
+        await run(`[...document.querySelectorAll('.reader-highlight-docked button')].find(e => e.textContent === 'Card').click(); 0`);
+        const made = path.join(vault, 'Quick', 'kept two boxes.md');
+        for (let i = 0; i < 80 && !existsSync(made); i++) await wait(100);
+        results.phoneBook = existsSync(made) && /> kept two boxes\[\^1\]/.test(readFileSync(made, 'utf8')) && /Author, \*Two Boxes\*/.test(readFileSync(made, 'utf8')) && existsSync(path.join(vault, 'Attachments', 'Two Boxes.epub'));
+        if (!results.phoneBook) console.log('book:', existsSync(made) && readFileSync(made, 'utf8'));
+        await run(`document.querySelector('.reader-touch-bar [aria-label="Text Size and Font"]').click(); 0`);
+        await wait(300); await shot('phone-book-text');
+        await run(`[...document.querySelectorAll('.m-sheet-bar button')].at(-1).click(); 0`);
+        await run(`document.querySelector('.m-detail .m-back').click(); 0`);
+        await waitFor(`document.querySelector('.m-app').dataset.screen === 'library'`, 'back to the library');
+        rmSync(made); rmSync(path.join(vault, 'Attachments', 'Two Boxes.epub')); // later checks count what is there
+        changedOutside('Quick/kept two boxes.md'); changedOutside('Attachments/Two Boxes.epub');
+        await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.includes('All Cards')).click(); 0`);
+      } catch (error) { console.log('book:', error.message, await run(`document.querySelector('.m-app').innerText.slice(0, 500)`)); results.phoneBook = false; }
       // The card just made opens where its thought goes, and the thought names it (its passage did until then).
       try {
         await waitFor(`Boolean(${row('Phone passage for the reader')})`, 'the passage card in the list');
@@ -664,6 +723,19 @@ if (!process.versions.electron) {
         if (!results.padResearch) console.log('pad research:', { pinned, stayed });
         await run(`document.execCommand('undo'); 0`);
       } catch (error) { console.log('pad research:', error.message); results.padResearch = false; }
+      // A book or PDF opens beside what is being written; closing it gives the list back.
+      try {
+        await run(`[...document.querySelectorAll('.m-back')].find(e => e.textContent.includes('Library')).click(); 0`);
+        await waitFor(`Boolean(document.querySelector('.m-sidebar'))`, 'the library');
+        await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.endsWith('Books and PDFs')).click(); 0`);
+        await waitFor(`Boolean(document.querySelector('.m-sheet .m-two-line'))`, 'the books');
+        await run(`document.querySelector('.m-sheet .m-two-line').click(); 0`);
+        await waitFor(`document.querySelector('.m-reader')?.getBoundingClientRect().width > 350 && document.querySelector('.m-manuscript')?.getBoundingClientRect().width > 350`, 'the reader beside the writing');
+        await wait(500); await shot('pad-read-and-write');
+        await run(`document.querySelector('.m-reader [aria-label="Close Reader"]').click(); 0`);
+        await waitFor(`!document.querySelector('.m-reader') && Boolean(document.querySelector('.m-manuscript'))`, 'the writing alone');
+        results.padReadAndWrite = true;
+      } catch (error) { console.log('read and write:', error.message, await run(`document.querySelector('.m-app').innerText.slice(0, 400)`)); results.padReadAndWrite = false; }
       if (!results.writingRoom) console.log('writing room:', await run(`(() => { const c = document.querySelector('.m-manuscript .cm-content'); const s = document.querySelector('.m-manuscript .cm-scroller'); return [getComputedStyle(c).paddingBottom, innerHeight, getComputedStyle(s).fontSize]; })()`));
       await run(`document.querySelector('.m-cards [aria-label="New Document"]').click(); 0`);
       await waitFor(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'New Document'`, 'the new document');
@@ -1455,7 +1527,7 @@ if (!process.versions.electron) {
     results.backWidth = slimBacks.length === 0;
     if (slimBacks.length) console.log('narrow Back:', slimBacks.join(', '));
     for (const [control, screen] of unnamed) console.log('no name:', screen, control);
-    const names = ['pictureCard', 'padResearchUsed', 'quoteCard', 'bibliography', 'phoneResearch', 'newIdea', 'thoughtNames', 'deckName', 'named', 'resumeCard', 'resumeChapter', 'resumeSafe', 'backWidth', 'resizeKeeps', 'find', 'macKeys', 'library', 'workshops', 'wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['pictureCard', 'phoneBook', 'padReadAndWrite', 'padResearchUsed', 'quoteCard', 'bibliography', 'phoneResearch', 'newIdea', 'thoughtNames', 'deckName', 'named', 'resumeCard', 'resumeChapter', 'resumeSafe', 'backWidth', 'resizeKeeps', 'find', 'macKeys', 'library', 'workshops', 'wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));

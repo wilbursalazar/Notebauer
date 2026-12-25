@@ -487,7 +487,9 @@ export default function MobileApp() {
 
   function openReader(target) {
     setSheet(null);
-    setReading({ ...target, page: target.page ?? readerPages.current.get(target.id) ?? 1, key: ++readerSerial.current, from: screen === 'reader' ? reading?.from ?? 'cards' : screen });
+    if (layout === 'regular' && (flashcards || canvasShown)) setSelection({ kind: 'all' }); // no room for a book there
+    setReading({ ...target, page: target.page ?? readerPages.current.get(target.id) ?? (/\.epub$/i.test(target.id) ? undefined : 1), // a book remembers its own chapter
+      key: ++readerSerial.current, from: screen === 'reader' ? reading?.from ?? 'cards' : screen });
     setScreen('reader');
     if (layout === 'regular') makeRoom(true); // the Reader needs the room, like Open Beside
   }
@@ -504,7 +506,7 @@ export default function MobileApp() {
   function showReaderCard(entry, show, { made = false } = {}) {
     if (made) madeFromPassage(entry);
     setLibrary(state => state && ({ ...state, cards: [...state.cards.filter(item => item.id !== entry.id), entry] }));
-    if (show && !(made && layout === 'compact')) {
+    if (show && !(made && (layout === 'compact' || (exposition && writing)))) { // what is being written stays too
       setReaderExpanded(false);
       if (layout === 'compact') setReading(current => current && { ...current, from: 'card' });
       openCard(entry.id);
@@ -584,7 +586,7 @@ export default function MobileApp() {
           <Glyph name="debate" className="m-glyph" />Debate</button></li>}
         <li><button aria-current={indexShown ? 'true' : undefined} onClick={() => { setSelection({ kind: 'index' }); setScreen('cards'); }}>
           <Glyph name="index" className="m-glyph" />Index</button></li>
-        <li><button aria-current={reading ? 'true' : undefined} onClick={() => setSheet('pdfs')}><Glyph name="research" className="m-glyph" />Read a PDF…</button></li>
+        <li><button aria-current={reading ? 'true' : undefined} onClick={() => setSheet('pdfs')}><Glyph name="research" className="m-glyph" />Books and PDFs</button></li>
         <li><button aria-current={exposition ? 'true' : undefined} onClick={() => { setSelection({ kind: 'exposition' }); setScreen('cards'); }}>
           <Glyph name="exposition" className="m-glyph" />Exposition<span className="m-count">{manuscripts.length}</span></button></li>
       </ul>
@@ -672,10 +674,10 @@ export default function MobileApp() {
       {!cards.length && !folderPdfs.length && <li className="m-empty">{query ? 'No cards match.' : 'No cards here yet.'}</li>}
     </ul>
     {folderPdfs.length > 0 && <>
-      <h2 className="m-section">PDFs</h2>
+      <h2 className="m-section">Books and PDFs</h2>
       <ul className="m-list m-rows m-folder-pdfs">{folderPdfs.map(item => <li key={item.path}>
         <button className="m-two-line" aria-current={reading?.id === item.path ? 'true' : undefined} onClick={() => openReader({ id: item.path })}>
-          <span>{item.name.replace(/\.pdf$/i, '')}</span>{item.folder !== folder && <span className="m-row-detail">{item.folder}</span>}</button></li>)}</ul>
+          <span>{item.name.replace(/\.(pdf|epub)$/i, '')}</span>{item.folder !== folder && <span className="m-row-detail">{item.folder}</span>}</button></li>)}</ul>
     </>}
     </div>
   </section>;
@@ -692,10 +694,10 @@ export default function MobileApp() {
     : <div className="m-column m-detail m-unavailable"><div className="m-empty">
       <p>No card open</p><p className="m-secondary">Choose one from the list, or write a new one.</p></div></div>;
 
-  const placement = reading ? readerPlacement(layout, { cardOpen: Boolean(open), expanded: readerExpanded }) : null;
+  const placement = reading ? readerPlacement(layout, { cardOpen: Boolean(exposition ? writing : open), expanded: readerExpanded }) : null;
   const reader = reading && <div className="m-reader">
     <PdfReader touch={readerTouch} key={reading.key} source={reading} vaultKey={library.key} expanded={placement === 'alone' && layout === 'regular'}
-      toggleExpanded={layout === 'regular' && open ? () => setReaderExpanded(value => !value) : null} close={closeReader}
+      toggleExpanded={layout === 'regular' && (exposition ? writing : open) ? () => setReaderExpanded(value => !value) : null} close={closeReader}
       rememberPage={(id, page) => readerPages.current.set(id, page)} libraryCards={library.cards}
       preferredCardMode={localStorage.getItem('reader-card-mode') ?? 'quick'} changePreferredCardMode={value => localStorage.setItem('reader-card-mode', value)}
       parentCard={null} showReaderCard={showReaderCard} />
@@ -703,14 +705,14 @@ export default function MobileApp() {
   const manuscriptDetail = writing
     ? <div className="m-column m-detail"><ManuscriptDetail key={writing.serial} entry={writing} compact={layout === 'compact'} back={() => setScreen('cards')}
       setStatus={setStatus} opened={id => { setWriting(current => ({ ...current, id, draft: undefined })); void refresh(); }} library={library}
-      openChapter={openManuscript} wide={layout === 'regular' ? listHidden : null} toggleWide={toggleManuscriptWide} roomy={layout === 'regular' && width >= 760} wideScreen={width >= 1000} lendList={setListLent} /></div>
+      openChapter={openManuscript} wide={layout === 'regular' && !reading ? listHidden : null} toggleWide={toggleManuscriptWide} roomy={layout === 'regular' && width >= 760 && !reading} wideScreen={width >= 1000} lendList={setListLent} />{placement === 'beside' && reader}</div>
     : <div className="m-column m-detail m-unavailable"><div><div className="m-welcome-icon" aria-hidden="true">≡</div>
       <h2>Nothing Open</h2><p className="m-secondary">Choose something to write in, or start a new document.</p></div></div>;
   const regularDetail = canvasShown ? (mapCard ? <div className="m-column m-detail"><CardDetail key={`map-${mapCard.serial}`} entry={{ id: mapCard.id }} library={library} saved={cardSaved}
       width={width / 2} besides close={() => setMapCard(null)} setStatus={setStatus} followLink={followLink} /></div> : null)
     : flashcards ? (flashCard ? <div className="m-column m-detail"><CardDetail key={`flash-${flashCard}`} entry={{ id: flashCard }} library={library} saved={cardSaved}
       width={(width - padSide) / 2} besides close={() => setFlashCard(null)} setStatus={setStatus} followLink={followLink} /></div> : null)
-    : exposition ? manuscriptDetail : placement === 'alone' ? <div className="m-column m-detail">{reader}</div>
+    : placement === 'alone' ? <div className="m-column m-detail">{reader}</div> : exposition ? manuscriptDetail
     : placement === 'beside' ? <div className="m-column m-detail">{open && <CardDetail key={open.serial} entry={open} library={library} saved={cardSaved} width={(cardOnly ? width : width - padSide) / 2}
       back={() => setScreen('cards')} cardOnly={cardOnly} toggleColumns={() => setCardOnly(value => !value)} setStatus={setStatus} followLink={followLink}
       opened={id => setOpen(current => ({ ...current, id, draft: undefined }))} newRelated={(card, continuation) => newCard('zettel', { ...card, continuation })} {...cardTools} />}{reader}</div>
@@ -719,11 +721,11 @@ export default function MobileApp() {
 
   return <main className={`m-app m-${layout}`} data-screen={screen}>
     {layout === 'regular'
-      ? <div className={`m-columns${flashcards && flashCard ? ' m-flash-beside' : ''}${canvasShown ? mapCard ? ' m-map-beside' : mapWide ? ' m-card-only' : '' : ''}${(cardOnly && !canvasShown && !exposition && !flashcards && (open || reading)) || (exposition && writing && listHidden) ? ' m-card-only' : ''}`}>
+      ? <div className={`m-columns${flashcards && flashCard ? ' m-flash-beside' : ''}${canvasShown ? mapCard ? ' m-map-beside' : mapWide ? ' m-card-only' : '' : ''}${(cardOnly && !canvasShown && !exposition && !flashcards && (open || reading)) || (exposition && (reading || (writing && listHidden))) ? ' m-card-only' : ''}`}>
         {flashcards || canvasShown || libraryShown ? sidebar : list}{flashcards || canvasShown ? list : null}{regularDetail}</div>
       : <EdgeStack screen={screen} width={width} back={compactBack}>
         {screen === 'reader' && reading ? <div className="m-column m-detail">
-          <header className="m-bar"><button className="m-back" onClick={closeReader}>‹ {reading.from === 'card' && open ? 'Card' : reading.from === 'library' ? 'Library' : 'Cards'}</button><h1>{reading.id.split('/').pop().replace(/\.pdf$/i, '')}</h1><span className="m-icon" /></header>
+          <header className="m-bar"><button className="m-back" onClick={closeReader}>‹ {reading.from === 'card' && open ? 'Card' : reading.from === 'library' ? 'Library' : 'Cards'}</button><h1>{reading.id.split('/').pop().replace(/\.(pdf|epub)$/i, '')}</h1><span className="m-icon" /></header>
           {reader}</div>
           : screen === 'library' ? sidebar : flashcards || canvasShown ? (screen === 'card' && open ? detail : list) : exposition ? (screen === 'card' && writing ? manuscriptDetail : list) : screen === 'cards' || !open ? list : detail}
       </EdgeStack>}
@@ -767,7 +769,7 @@ export default function MobileApp() {
         <button className="m-two-line" onClick={() => newCard(template.kind, null, template)}><span>{template.title}</span>
           <span className="m-row-detail">{template.kind[0].toUpperCase() + template.kind.slice(1)} card</span></button></li>)}</ul>
     </Sheet>}
-    {sheet === 'pdfs' && <PdfPicker vaultKey={library.key} close={() => setSheet(null)} open={path => openReader({ id: path })} />}
+    {sheet === 'pdfs' && <PdfPicker setStatus={setStatus} vaultKey={library.key} close={() => setSheet(null)} open={path => openReader({ id: path })} />}
     {sheet === 'quick' && <QuickOpen cards={library.cards.filter(card => !card.flashcard)} close={() => setSheet(null)} open={id => { setSheet(null); openCard(id); }} />}
     {sheet === 'settings' && <Settings library={library} close={() => setSheet(null)} chooseVault={() => invoke('choose_vault').then(result => {
       if (result) { loadVault(result); setOpen(null); setReading(null); setSheet(null); } }, error => setStatus(String(error.message ?? error)))} />}
@@ -1428,18 +1430,33 @@ function AddonSettings({ get, revision }) {
   </>;
 }
 
-/** Read a PDF… (Swift's PadPDFPicker): the vault's PDFs, searchable by path. */
-function PdfPicker({ vaultKey, open, close }) {
+/** Books and PDFs: what the vault has to read, searchable by path, and Add from Files. */
+function PdfPicker({ vaultKey, open, close, setStatus }) {
   const [files, setFiles] = useState(null);
   const [query, setQuery] = useState('');
+  const [adding, setAdding] = useState(false);
+  const picker = useRef(null);
   useEffect(() => { invoke('reader_media', { vaultKey }).then(setFiles, () => setFiles([])); }, [vaultKey]);
-  const choices = files ? pdfChoices(files, query) : [];
-  return <Sheet title="Read a PDF" close={close} done="Cancel">
-    <div className="m-search"><input type="search" placeholder="Find a PDF" aria-label="Find a PDF" value={query} onChange={event => setQuery(event.target.value)} /></div>
-    {files && !files.some(file => /\.pdf$/i.test(file.path)) && <p className="m-empty">No PDFs in your notes folder yet. Add one from Files on your Mac, or attach one to a card there.</p>}
-    <ul className="m-list m-inset">{choices.map(item => <li key={item.path}><button className="m-two-line" onClick={() => open(item.path)}>
-      <span>{item.name}</span>{item.folder && <span className="m-row-detail">{item.folder}</span>}</button></li>)}</ul>
-  </Sheet>;
+  const all = files ? pdfChoices(files) : [], choices = files ? pdfChoices(files, query) : [];
+  async function add(picked) {
+    if (!picked.length) return;
+    setAdding(true);
+    try {
+      let last = null;
+      for (const file of picked) last = await invoke('add_reading', { vaultKey, name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+      open(last);
+    } catch (error) { setAdding(false); setStatus(String(error.message ?? error)); }
+  }
+  return <Sheet title="Books and PDFs" close={close} done="Cancel"><div className="m-books">
+    {all.length > 6 && <div className="m-search"><input type="search" placeholder="Find a book or PDF" aria-label="Find a book or PDF" value={query} onChange={event => setQuery(event.target.value)} /></div>}
+    <ul className="m-list m-inset">
+      {!query && <li><button className="m-accent-row" disabled={adding} onClick={() => picker.current.click()}>{adding ? 'Adding…' : 'Add from Files…'}</button></li>}
+      {choices.map(item => <li key={item.path}><button className="m-two-line" onClick={() => open(item.path)}>
+        <span>{item.name}</span>{item.folder && <span className="m-row-detail">{item.folder}</span>}</button></li>)}</ul>
+    <input ref={picker} type="file" hidden multiple accept="application/pdf,application/epub+zip,.pdf,.epub" aria-label="Add from Files"
+      onChange={event => { const picked = [...event.target.files]; event.target.value = ''; void add(picked); }} />
+    {files && !all.length && <p className="m-footnote">A PDF or EPUB you add is copied into Attachments, so your Mac has it too.</p>}
+  </div></Sheet>;
 }
 
 /** ⌘K: find a card by title or ID (the core's Go to Card ranking). */

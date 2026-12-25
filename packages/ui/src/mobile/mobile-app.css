@@ -129,7 +129,7 @@
 
 /* The Reader (the desktop's, in the mobile shell): fills its column or screen; beside a card on iPad. */
 .m-detail > .m-reader { flex: 1; min-width: 0; }
-.m-detail > .m-card + .m-reader { border-left: 1px solid var(--m-line); }
+.m-regular .m-detail > * + .m-reader { border-left: 1px solid var(--m-line); }
 .m-screen .m-detail, .m-stack > .m-detail { flex-direction: column; }
 .m-reader { display: flex; min-height: 0; }
 .m-reader > .reader { flex: 1; border-left: 0; }
