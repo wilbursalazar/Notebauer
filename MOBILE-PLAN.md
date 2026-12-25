@@ -75,6 +75,14 @@ Already there: cards and all card types, Exposition with Research, preview, flas
 PDF reader, search and Open Quickly, print and PDF, links, colours, move, trash, deep links, themes, snippets, add-ons.
 
 Missing, most used first:
+- [x] Reading → card → writing (24 Dec; Wilbur: "just keep working on the ipad/ios parity"). **Quote a Card**: a button over the
+  keyboard in an exposition, `/card` or ⇧⌘K; before anything is typed it offers cards for the sentence being written, a tap puts the
+  passage in with its footnote, Cite the footnote alone. **Research** marks what is already in the writing, can hide it, shows where
+  it is, and opens on iPhone as a sheet (⋯ ▸ Research). **Update Bibliography** works without Zotero and keeps itself current; Zotero
+  entries the Mac wrote are kept as they are, and a Zotero source the Mac hasn't formatted yet goes in as its footnote names it.
+  **New Idea** in the ⋯ menu of Research and Bibliography cards. A card made in the Reader opens where its thought goes, and the
+  thought names it. Checked by mobile-check; Quote a Card, Research and the bibliography by hand on iPhone and iPad simulators.
+  - Not tested: ⇧⌘K and `/card` on a device, a card with several sources, real Zotero entries going back and forth with the Mac.
 - [x] Pictures: a button in the bar above the keyboard (Photo Library, Take Photo, Files), paste, and drag onto the text. iPhone
   photos (HEIC) become JPEG at full size. Tried in the iPad simulator with a sample photo; Take Photo and dragging from
   another app by hand are not tried.

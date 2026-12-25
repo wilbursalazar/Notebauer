@@ -874,7 +874,7 @@ if (!process.versions.electron) {
         await waitFor(`Boolean(document.querySelector('.m-sheet .m-research-card[data-used]'))`, 'the card added, and marked as used');
         await run(`document.querySelector('.m-sheet .m-research-title').click(); 0`);
         await shot('phone-research');
-        results.phoneResearch = true;
+        results.phoneResearch = await run(`!document.querySelector('.m-sheet .m-research').innerText.includes('Bibliography')`);
         await run(`[...document.querySelectorAll('.m-sheet-bar button')].at(-1).click(); 0`);
         window.setContentSize(1024, 768);
         await waitFor(`!document.querySelector('.m-app').classList.contains('m-compact') && Boolean(document.querySelector('.m-manuscript'))`, 'back to iPad');

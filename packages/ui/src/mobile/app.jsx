@@ -1230,7 +1230,6 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
     {menu && <ActionMenu at={menu} close={() => setMenu(null)} items={[
       ['Find and Replace…', () => setFind({ replace: true })],
       ...(roomy ? [] : [['Research', () => { setOutlineText(getText()); setSheet('research'); }]]),
-      ['Quote a Card…', () => quoteCard()],
       ['Cite Source…', () => citeAtCaret()],
       ['Update Bibliography', () => updateBibliography()],
       ['Cross-reference…', () => setSheet('reference')],
@@ -1562,7 +1561,11 @@ function ManuscriptResearchPane({ library, manuscriptId, title, text, insertCard
     } catch (error) { setStatus(`Couldn't load the research: ${error.message ?? error}`); }
   }
   useEffect(() => { if (text) void refresh(); }, [text, manuscriptId, library.key]); // eslint-disable-line react-hooks/exhaustive-deps
-  const groups = sections.map(section => ({ section, cards: stacks ? pileCards(stacks.boards, stacks.boardId, stacks.piles[section.key], cards) : [] }));
+  // The bibliography the app writes isn't a section to collect for (cards put there on the Mac still show).
+  const written = text.indexOf('<!-- notebauer-zotero-bibliography -->');
+  const listed = written < 0 ? Infinity : text.slice(0, written).split('\n').length, ended = text.slice(0, text.indexOf('<!-- /notebauer-zotero-bibliography -->')).split('\n').length;
+  const groups = sections.map(section => ({ section, cards: stacks ? pileCards(stacks.boards, stacks.boardId, stacks.piles[section.key], cards) : [] }))
+    .filter(({ section, cards: group }) => group.length || !(section.line >= listed && section.line <= ended));
   const request = JSON.stringify([...new Map(groups.flatMap(group => group.cards).map(card => [card.id, card.modified_at]))]);
   useEffect(() => {
     const ids = JSON.parse(request).map(([id]) => id);
