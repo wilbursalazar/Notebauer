@@ -18,9 +18,9 @@
 }
 
 /* Five families, day and night: quiet paper, one accent; each theme's one small touch is its snippet. */
-:root[data-appearance="notebauer"] { --paper: #f3f1ec; --gradient: #f1efea; --sidebar: #ebe8e2; --ink: #3b3934; --accent: #9c5a4e; --on-accent: #fbf9f5; --selection: #eaddd5; --heading: #2f2d29; --symbols: #d8d4cc; --muted: #85817a; --line: #e0ddd6; }
+:root[data-appearance="notebauer"] { --paper: #d4d0c8; --gradient: #d0ccc3; --sidebar: #c9c5bc; --ink: #34312c; --accent: #874335; --on-accent: #f3eee6; --selection: #c8b4a8; --heading: #292621; --symbols: #a9a399; --surface: #dbd8d1; --muted: #56514a; --line: #bbb6ac; --page: #e6e2d9; }
 :root[data-appearance="oxford"] { --paper: #fcfdff; --gradient: #f2f6fe; --ink: #182b49; --accent: #1747a6; --on-accent: #ffffff; --sidebar: #e8effb; --heading: #103580; --symbols: #b8ccec; --selection: #d6e5ff; --line: #cddcf2; }
-:root[data-appearance="quartz"] { --paper: #fbf3e9; --gradient: #f6e9dc; --ink: #39261f; --accent: #a23d24; --on-accent: #fffaf2; --sidebar: #f1dfce; --heading: #762b1a; --symbols: #d6b49e; --selection: #f3ceb6; --line: #e5cdbb; }
+:root[data-appearance="quartz"] { --paper: #f5f3ec; --gradient: #efede4; --sidebar: #eae8de; --ink: #2f3127; --accent: #5b662f; --on-accent: #faf9f1; --selection: #dde0c0; --heading: #22251a; --symbols: #c2c3af; --surface: #fbfaf5; --muted: #666859; --line: #dbd9cb; }
 :root[data-appearance="ito"] { --paper: #f9f6ff; --gradient: #f0ebff; --ink: #302244; --accent: #7133c5; --on-accent: #ffffff; --sidebar: #efe7fc; --heading: #421475; --symbols: #cfc1e9; --selection: #e4d3ff; --line: #dfd4f1; }
 :root[data-appearance="new-york"] { --paper: #f7f5ef; --gradient: #ecefea; --ink: #202e30; --accent: #155d59; --on-accent: #ffffff; --sidebar: #e2e8e4; --heading: #172d30; --symbols: #bdcbc6; --selection: #cee5de; }
 :root:is([data-appearance="notebauer-night"], [data-appearance="oxford-night"], [data-appearance="quartz-night"], [data-appearance="new-york-night"], [data-appearance="ito-night"], [data-pack-tone="dark"]) {
@@ -30,7 +30,7 @@
 }
 :root[data-appearance="notebauer-night"] { --paper: #101216; --gradient: #151a21; --sidebar: #1c222b; --ink: #e5e9ef; --accent: #a4c8f5; --on-accent: #101820; --selection: #30435d; --heading: #f3f6fa; --symbols: #a5afbb; --muted: #8f99a6; --line: #252b33; }
 :root[data-appearance="oxford-night"] { --paper: #0d1830; --gradient: #101f3d; --ink: #dde9ff; --accent: #93bbff; --on-accent: #081634; --sidebar: #16294a; --heading: #f1f6ff; --symbols: #435e88; --selection: #264879; --line: #293f62; }
-:root[data-appearance="quartz-night"] { --paper: #211715; --gradient: #291c18; --ink: #f4e2d4; --accent: #f69a75; --on-accent: #32160d; --sidebar: #33221d; --heading: #ffebdd; --symbols: #755346; --selection: #663526; --line: #49312a; }
+:root[data-appearance="quartz-night"] { --paper: #151610; --gradient: #1a1b14; --sidebar: #202219; --ink: #e4e0d1; --accent: #bfc68a; --on-accent: #1c1f0f; --selection: #434828; --heading: #f4efde; --symbols: #6d7056; --surface: #1f2018; --muted: #9c9c88; --line: #33352a; }
 :root[data-appearance="ito-night"] { --paper: #120d21; --gradient: #1c1035; --ink: #ede4ff; --accent: #c18aff; --on-accent: #190b2e; --sidebar: #211638; --heading: #f7edff; --symbols: #5d467c; --selection: #503074; --line: #392756; }
 :root[data-appearance="new-york-night"] { --paper: #111b20; --gradient: #0c151b; --ink: #dde8e7; --accent: #eac17c; --on-accent: #211c14; --sidebar: #1c2b31; --heading: #f9edcf; --symbols: #496169; --selection: #344b50; }
 /* An accent mixed into grey can turn muddy: at night the chosen folder and card are lit in plain grey. */
@@ -243,7 +243,7 @@ dialog .actions { justify-content: flex-end; margin-top: 7px; }
 .pdf-content aside, .pdf-scroll { overflow: auto; }
 .pdf-content h3 { margin: 0 0 8px; }
 .pdf-scroll { padding: 12px; background: var(--sidebar); }
-#pdf-sheet { position: relative; margin: auto; background: white; }
+#pdf-sheet { position: relative; margin: auto; background: var(--page, white); }
 #pdf-sheet canvas { display: block; }
 #pdf-sheet .textLayer { z-index: 1; }
 #pdf-sheet .textLayer ::selection { color: transparent; background: #147bd955; }
@@ -266,8 +266,11 @@ dialog .actions { justify-content: flex-end; margin-top: 7px; }
 .preview-controls select { min-height: 28px; width: auto; max-width: 65%; font-size: 12px; }
 #preview-pages { margin-left: auto; font-size: 11px; color: var(--muted); }
 .preview-stage { flex: 1; min-height: 0; position: relative; display: grid; gap: 12px; align-content: safe center; justify-items: safe center; padding: 12px; overflow: auto; overflow-anchor: none; scrollbar-gutter: stable; border: 1px solid var(--line); background: light-dark(var(--sidebar), color-mix(in srgb, var(--paper) 82%, black)); }
-.print-preview-sheet { position: relative; background: white; box-shadow: 0 2px 8px #0003; }
+.print-preview-sheet { position: relative; background: var(--page, white); box-shadow: 0 2px 8px #0003; }
 .preview-stage canvas { display: block; width: 100%; height: auto; }
+/* A theme may dim white pages on screen (--page): the page takes that colour. What is printed is unchanged. */
+:root[data-appearance="notebauer"] :is(.print-preview-sheet, .reader-sheet, #pdf-sheet) { isolation: isolate; }
+:root[data-appearance="notebauer"] :is(.print-preview-sheet, .reader-sheet, #pdf-sheet) canvas { mix-blend-mode: multiply; }
 .preview-stage .print-preview-link { position: absolute; min-height: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
 .preview-stage .print-preview-link:hover:enabled { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 #preview-status { min-height: 14px; margin: 4px 0 0; font-size: 11px; color: var(--muted); }
