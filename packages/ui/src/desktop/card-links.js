@@ -190,7 +190,7 @@ export function linkPickerItems(cards) {
     const name = path.split('/').at(-1);
     const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
     const label = entry.title?.trim() || name;
-    return { label, detail: folder, search: `${label} ${path}`.normalize('NFC').toLowerCase(),
+    return { id: entry.id, label, detail: folder, search: `${label} ${path}`.normalize('NFC').toLowerCase(),
       destination: wiki ? wiki[1] : path, insert: wiki ? null : link };
   });
 }

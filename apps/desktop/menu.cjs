@@ -93,6 +93,7 @@ function template(captureLabel, showCapture) {
       key('Continue', 'cmd+alt+down'),
       key('Branch', 'cmd+alt+right'),
       { type: 'separator' },
+      key('Quote a Card…', 'cmd+shift+k'),
       key('Cite Zotero Source…', 'cmd+shift+f'),
       { type: 'separator' },
       key('Read from Zotero…', 'cmd+alt+r'),

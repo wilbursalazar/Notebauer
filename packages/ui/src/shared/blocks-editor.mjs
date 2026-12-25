@@ -102,6 +102,7 @@ export function slashCompletion(context, openNewSource) {
     .filter(choice => choice.kind !== 'image' || imagePickers.has(context.view))
     .filter(choice => choice.kind !== 'diagram' || diagramOpeners.has(context.view));
   if (openNewSource) choices.push({ kind: 'citation', label: 'Citation', keywords: 'cite new source bibliography', icon: '§', section: 'Insert', description: 'Open New Source' });
+  if (cardQuoters.get(context.view)?.available()) choices.push({ kind: 'card', label: 'Card', keywords: 'card quote passage research', icon: '❝', section: 'Insert', description: 'A passage from your cards' });
   const found = matchBlockChoices(query, choices);
   if (!found.length && /\s/.test(query)) return null;
   const slash = line.from + match[1].length;
@@ -113,10 +114,10 @@ export function slashCompletion(context, openNewSource) {
         notebauerBlock: choice,
         section: query ? undefined : SECTIONS.find(section => section.name === choice.section),
         apply(view, completion, applyFrom, applyTo) {
-          if (choice.kind === 'citation') {
+          if (choice.kind === 'citation' || choice.kind === 'card') {
             view.dispatch({ changes: { from: applyFrom, to: context.pos, insert: '' }, selection: { anchor: applyFrom },
               annotations: pickedCompletion.of(completion), userEvent: 'input.complete' });
-            openNewSource();
+            if (choice.kind === 'card') cardQuoters.get(view)?.open(); else openNewSource();
             return;
           }
           if (inline) {
@@ -719,6 +720,8 @@ class HabitWidget extends WidgetType {
 let pendingCell = null;
 /** Each editor's diagram sheet (blocks({ openDiagram })); without one "/" offers no Diagram. */
 const diagramOpeners = new WeakMap();
+/** Each editor's Quote a Card box (blocks({ quoteCard: { available, open } })); "/" offers Card while it is available. */
+const cardQuoters = new WeakMap();
 /** Each editor's way to pick an image (set by blocks({ pickImage })); without one "/" offers no Image. */
 const imagePickers = new WeakMap();
 
@@ -1243,9 +1246,10 @@ export function leaveEmptyItem(view) {
 }
 
 /** The block layer for the live mode. blockMenu(event, items) shows the page's own menu, if any. */
-export function blocks({ links, blockMenu, renderMath, loadImage, pickImage, openDiagram } = {}) {
+export function blocks({ links, blockMenu, renderMath, loadImage, pickImage, openDiagram, quoteCard } = {}) {
   const picker = pickImage ? [ViewPlugin.define(view => { imagePickers.set(view, pickImage); return { destroy: () => imagePickers.delete(view) }; })] : [];
   if (openDiagram) picker.push(ViewPlugin.define(view => { diagramOpeners.set(view, openDiagram); return { destroy: () => diagramOpeners.delete(view) }; }));
+  if (quoteCard) picker.push(ViewPlugin.define(view => { cardQuoters.set(view, quoteCard); return { destroy: () => cardQuoters.delete(view) }; }));
   return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }, { key: 'Backspace', run: removeTodoMarker }])), caretAfterCheckbox, blockHandles(blockMenu), lineMarks, gridBlocks(blockMenu, links), foldedBlocks, ...picker,
     ...(renderMath ? [mathBlocks(renderMath)] : []), ...(loadImage ? [imageBlocks(loadImage)] : [])];
 }

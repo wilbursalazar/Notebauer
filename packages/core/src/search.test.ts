@@ -92,6 +92,19 @@ test('Go to Card ranks like Swift QuickOpen', () => withSession({
   assert.deepEqual(titles('Quick'), ['Spaced retrieval practice']);
 }));
 
+test('cards that fit a piece of writing share its telling words, not its common ones', () => withSession({
+  'Research/The mind wanders by design.md': '# The mind wanders by design\n\nNo voluntary attention sustained for long. A reader who drifts is not failing.',
+  'Research/Habit needs cues.md': '# Habit needs cues\n\nRepetition would make another one.',
+  'Research/Trust.md': '# Trust\n\nCounsel among friends.',
+}, async session => {
+  const titles = (text: string) => session.index.fitting(text).map(id => session.index.title(id));
+  assert.deepEqual(titles('A reader who is drifting has not failed'), ['The mind wanders by design']);
+  assert.deepEqual(titles('Coming to an understanding of ounsels'), [], 'the start of a word, not its middle');
+  assert.deepEqual(titles('This would make another one through something'), []);
+  assert.deepEqual(titles(''), []);
+  assert.deepEqual(session.index.quickOpen('voluntary attention', false), ['Research/The mind wanders by design.md']);
+}));
+
 test('structured queries combine metadata and content, page through results and reflect index changes', () => withSession({
   'Research/One.md': '# Café\n\nEvidence #Primary #Notes',
   'Research/Sub/Two.md': '# Other\n\nEvidence #Primary #Notes',

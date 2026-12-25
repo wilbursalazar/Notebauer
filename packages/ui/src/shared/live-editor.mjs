@@ -185,7 +185,7 @@ export function sourceCompletion(context, sources) {
   return options.length ? { from, filter: false, options } : null;
 }
 
-function linkCompletion(candidates) {
+function linkCompletion(candidates, search) {
   return context => {
     const { state, pos } = context;
     if (!state.selection.main.empty) return null;
@@ -200,10 +200,9 @@ function linkCompletion(candidates) {
     if ((prefix.match(/`/g)?.length ?? 0) % 2) return null;
     const query = before.slice(index + 2).normalize('NFC').toLowerCase();
     const to = pos + (/^\]{1,2}/.exec(state.sliceDoc(pos, Math.min(pos + 2, line.to)))?.[0].length ?? 0);
+    const items = candidates();
     const options = [];
-    for (const item of candidates()) {
-      if (query && !item.search.includes(query)) continue;
-      options.push({
+    const offer = item => options.push({
         label: item.label,
         detail: item.detail,
         type: 'notebauer-card',
@@ -213,9 +212,21 @@ function linkCompletion(candidates) {
             annotations: [pickedCompletion.of(completion), isolateHistory.of('full')], userEvent: 'input.complete' });
         },
       });
+    const named = new Set();
+    for (const item of items) {
+      if (query && !item.search.includes(query)) continue;
+      offer(item);
+      named.add(item.id);
       if (options.length >= 30) break;
     }
-    return options.length ? { from, to, options, filter: false } : null;
+    const result = () => (options.length ? { from, to, options, filter: false } : null);
+    // Few titles match: the words may be ones inside a card.
+    if (!search || query.trim().length < 3 || options.length >= 8) return result();
+    return search(query.trim()).then(ids => {
+      const byId = new Map(items.map(item => [item.id, item]));
+      for (const id of ids) if (byId.has(id) && !named.has(id) && options.length < 12) offer(byId.get(id));
+      return result();
+    }, result);
   };
 }
 
@@ -710,9 +721,9 @@ const keepTypedWords = Prec.highest(EditorView.domEventHandlers({
   },
 }));
 
-export function create(parent, { nonce, changed, follow, candidates, linkTitle, initialSource = false, selectionActions, selectionContext, onCloze, onSelectionLine, onCaret, onFolds,
-  customizeSelectionToolbar = false, selectionIcon, blockMenu, renderMath, loadImage, pickImage, openDiagram, researchTools, nativeTyping = false }) {
-  const live = liveMode({ links: { follow, candidates, linkTitle }, blockMenu, renderMath, loadImage, pickImage, openDiagram });
+export function create(parent, { nonce, changed, follow, candidates, searchCards, linkTitle, initialSource = false, selectionActions, selectionContext, onCloze, onSelectionLine, onCaret, onFolds,
+  customizeSelectionToolbar = false, selectionIcon, blockMenu, renderMath, loadImage, pickImage, openDiagram, quoteCard, researchTools, nativeTyping = false }) {
+  const live = liveMode({ links: { follow, candidates, linkTitle }, blockMenu, renderMath, loadImage, pickImage, openDiagram, quoteCard });
   const mode = new Compartment();
   const editable = new Compartment();
   const metadata = new Compartment();
@@ -782,11 +793,13 @@ export function create(parent, { nonce, changed, follow, candidates, linkTitle, 
         ]);
       },
     }),
+    // Before CodeMirror's own ⇧⌘K, which deletes the line.
+    ...(quoteCard ? [Prec.high(keymap.of([{ key: 'Shift-Mod-k', run: () => { if (!quoteCard.available()) return false; quoteCard.open(); return true; } }]))] : []),
     keymap.of([...formatKeys, ...editorKeys, ...historyKeymap]),
     foundField,
     markdown({ extensions: inlineSyntax }),
     linkTitles.of(linkTitle ?? null),
-    autocompletion({ override: [linkCompletion(candidates), context => sourceCompletion(context, researchTools?.()), context => slashCompletion(context, researchTools?.()?.openNewSource)], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 40,
+    autocompletion({ override: [linkCompletion(candidates, searchCards), context => sourceCompletion(context, researchTools?.()), context => slashCompletion(context, researchTools?.()?.openNewSource)], activateOnTypingDelay: 80, interactionDelay: 0, maxRenderedOptions: 40,
       addToOptions: blockOptionParts }),
     onFolds ? codeFolding() : [],
     EditorView.updateListener.of(update => {

@@ -556,6 +556,15 @@ const commands = {
   search_cards: ({ query, manuscripts }) => active().search(query, manuscripts === null ? null : Boolean(manuscripts)),
   // Go to Card: Swift's QuickOpen matching and ranking (every word anywhere), in the core index.
   quick_open: ({ query, cardsOnly, limit }) => active().index.quickOpen(query, cardsOnly ? false : null, limit ?? 40),
+  /** Quote a Card: the cards a search finds, or those that fit the writing at the cursor, each with its text. */
+  async quotable_cards({ query, near, limit = 24 }) {
+    const { index, vault } = active();
+    const found = query ? index.quickOpen(query, false, limit * 2) : index.fitting(near ?? '', 8);
+    const cards = await Promise.all(found.slice(0, limit * 2).map(async id => {
+      try { return { id, text: await vault.read(id) }; } catch { return null; }
+    }));
+    return cards.filter(Boolean);
+  },
   zettel_links({ vaultKey, ids }) {
     const { index } = active(vaultKey);
     return Object.fromEntries(ids.map(id => [id, index.outgoingLinks(id)]));

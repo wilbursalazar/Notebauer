@@ -43,6 +43,8 @@ import { passageCard } from './passage-card.js';
 import { cardLink, fileLink, passageLink, headingLine, linkPickerItems, linkTitleLookup, matchWikiPdf, pdfLink, resolveCardLink, zoteroReaderLink } from './card-links.js';
 import QuickOpen from './quick-open.jsx';
 import ResearchPicker from './research-picker.jsx';
+import QuoteCard from './quote-card.jsx';
+import { writingNear } from './quote-card.js';
 import ManuscriptLibrary, { arrangeManuscripts, entryName, useManuscriptOrder, useManuscriptSwipe } from './manuscript-library.jsx';
 import CaptureDialog, { captureMarkdown, flashcardFromClip } from './capture.jsx';
 import SourceDialog from './source-dialog.jsx';
@@ -454,6 +456,8 @@ function Notebauer() {
         return pickImage(cardPlace(activeCard.current), setStatus);
       },
       openDiagram: () => diagramOpener.current?.(),
+      quoteCard: { available: () => Boolean(chrome.current.quoteCard), open: () => chrome.current.quoteCard?.() },
+      searchCards: query => invoke('quick_open', { query, cardsOnly: true, limit: 20 }),
       researchTools: () => chrome.current.researchTools,
       blockMenu: (event, items) => setBesideMenu({ x: event.clientX, y: event.clientY, items, trigger: event.currentTarget }),
       onCloze: view => flashcardFromEditor(view, 'cloze', () => activeCard.current),
@@ -644,7 +648,10 @@ function Notebauer() {
         chrome.current.toggleLibrary?.();
         return;
       }
-      if ((key === 'f' || event.code === 'KeyF') && event.altKey && !event.shiftKey && vault) {
+      if ((key === 'k' || event.code === 'KeyK') && event.shiftKey && !event.altKey && !event.defaultPrevented && chrome.current.quoteCard) {
+        event.preventDefault();
+        chrome.current.quoteCard();
+      } else if ((key === 'f' || event.code === 'KeyF') && event.altKey && !event.shiftKey && vault) {
         event.preventDefault();
         chrome.current.search();
       } else if (key === 'q') {
@@ -2606,8 +2613,14 @@ function Notebauer() {
     }
     return null;
   };
+  // Quote a Card: for the exposition being written, at its cursor.
+  const quoteCard = vault && manuscriptOpen && !busy && !source && !quickOpen ? () => {
+    const writing = editor.current.text();
+    setFocusedPane('primary');
+    setQuickOpen({ quote: true, writing, near: writingNear(writing, editor.current.selectionRange().from) });
+  } : null;
   chrome.current = {
-    cardFlashcard,
+    cardFlashcard, quoteCard,
     async reopenTab() {
       while (closedTabs.current.length) {
         const id = closedTabs.current.pop();
@@ -3015,6 +3028,7 @@ function Notebauer() {
       if (event.detail === 'action:new-source') chrome.current.openNewSource?.();
       if (event.detail === 'action:source-library') chrome.current.openReference?.('bibliography');
       if (event.detail === 'action:diagram') editDiagram();
+      if (event.detail === 'action:quote-card') chrome.current.quoteCard?.();
       if (event.detail === 'action:new-manuscript' && vault && !busy && expositionFolder) libraryActions.newManuscriptIn(folder ?? expositionFolder);
       if (event.detail === 'action:choose-vault' && !busy) chooseVault();
       if (event.detail === 'action:reveal-vault' && vault) libraryActions.reveal('');
@@ -4221,6 +4235,7 @@ function Notebauer() {
       { label: 'Compare Drafts…', disabled: busy || !manuscripts.some(m => m.id !== card?.id), run: () => openAuthorTool('Compare Expositions') },
       { label: 'Cross-reference…', disabled: busy, run: () => openAuthorTool('Cross-reference') },
     ] : []),
+    { label: 'Quote a Card…', disabled: !quoteCard, run: () => quoteCard?.() },
     { label: 'Open Card Beside…', disabled: busy || !vault, run: () => setQuickOpen({ beside: true }) },
     { label: 'Open Research in Maps', disabled: busy || !vault, run: () => {
       const groups = outline.map(section => ({ title: section.title, cards: cardsInStack(section.key) }));
@@ -4800,7 +4815,10 @@ function Notebauer() {
       members={cardsInStack(quickOpen.section.key)} colourMark={interfaceSettings.colourMark}
       save={(add, remove) => saveResearchPicker(quickOpen, add, remove)}
       close={() => setQuickOpen(null)} />}
-    {quickOpen && !quickOpen.section && <QuickOpen cards={notesById} label={quickOpen.beside ? 'Open Card Beside' : undefined}
+    {quickOpen?.quote && <QuoteCard cards={notesById} near={quickOpen.near} writing={quickOpen.writing}
+      choose={(entry, cite) => { setQuickOpen(null); void useResearchCard(entry, cite); }}
+      close={() => { setQuickOpen(null); requestAnimationFrame(() => editor.current?.focus()); }} />}
+    {quickOpen && !quickOpen.section && !quickOpen.quote && <QuickOpen cards={notesById} label={quickOpen.beside ? 'Open Card Beside' : undefined}
       cardsOnly={quickOpen.beside || quickOpen.pane !== 'primary'} close={() => setQuickOpen(null)} choose={entry => {
       const group = sideGroups.find(item => item.id === quickOpen.pane);
       setQuickOpen(null);

@@ -112,6 +112,14 @@ interface Entry {
   flashcard: boolean;
 }
 
+// Words too common to say what a sentence is about (over three letters; shorter ones never count).
+const COMMON = new Set(('about above after again against also although always among another because been before being between both '
+  + 'cannot could does doing done down during each either enough even ever every from have having here however into itself just less like '
+  + 'made make many might more most much must neither never nothing often only other others ought over perhaps quite rather really same says '
+  + 'seem shall should since some something still such than that their them themselves then there therefore these they thing things this those '
+  + 'though through thus together towards under until upon very well were what when where whether which while whom whose will with within without '
+  + 'would your yours').split(' '));
+
 // Finder-like order, as Foundation's localizedStandardCompare.
 const standardOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'accent' });
 
@@ -257,10 +265,37 @@ export class SearchIndex {
       else if (cardId.startsWith(phrase)) score = 4;
       else if (words.every(word => entry.title.includes(word))) score = 5;
       else if (entry.path.includes(phrase)) score = 6;
-      else score = 7;
+      else score = words.length > 1 && entry.body.includes(phrase) ? 6.5 : 7;
       scored.push({ id, score, title: entry.displayTitle });
     }
     return scored.sort((a, b) => a.score - b.score || standardOrder.compare(a.title, b.title)).slice(0, limit).map(item => item.id);
+  }
+
+  /** Cards that fit a piece of writing, best first: those sharing its rarest words, a word in the title
+   * counting double. One common word in common is no fit, so it takes two, or one that few cards have (a few more, when it is in the title). */
+  fitting(text: string, limit = 12): string[] {
+    const words = [...new Set(folded(text).split(/[^\p{L}\p{N}]+/u).filter(word => word.length > 3 && !COMMON.has(word))
+      .map(word => word.replace(/(?<=.{4})(?:ing|ed|es|s)$/u, '')))].slice(-24);
+    const cards = [...this.entries].filter(([, entry]) => entry.queryable && !entry.manuscript && !entry.flashcard);
+    const scores = new Map<string, { score: number; hits: number; rare: boolean }>();
+    for (const word of words) {
+      const starts = new RegExp(`(?<![\\p{L}\\p{N}])${word}`, 'u');
+      const has = (text: string) => text.includes(word) && starts.test(text);
+      const having = cards.filter(([, entry]) => has(entry.title) || has(entry.body));
+      if (!having.length || having.length > Math.max(4, cards.length / 3)) continue;
+      const weight = Math.log(1 + cards.length / having.length);
+      for (const [id, entry] of having) {
+        const found = scores.get(id) ?? { score: 0, hits: 0, rare: false };
+        found.score += has(entry.title) ? weight * 2 : weight;
+        found.hits += 1;
+        found.rare ||= having.length <= 3 || (has(entry.title) && having.length <= cards.length / 20);
+        scores.set(id, found);
+      }
+    }
+    const best = Math.max(0, ...[...scores.values()].map(found => found.score));
+    return [...scores].filter(([, found]) => (found.hits > 1 || found.rare) && found.score >= best / 3)
+      .sort((a, b) => b[1].score - a[1].score || standardOrder.compare(this.entries.get(a[0])!.displayTitle, this.entries.get(b[0])!.displayTitle))
+      .slice(0, limit).map(([id]) => id);
   }
 
   outgoingLinks(id: string): string[] {

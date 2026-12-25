@@ -170,6 +170,16 @@
 .quick-open [role="option"] svg { margin-inline-end: 5px; vertical-align: -2px; color: var(--muted); }
 .quick-open small { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .quick-open p { margin: 0; color: var(--muted); }
+.quote-card[open] { display: flex; flex-direction: column; gap: 8px; width: min(600px, 90vw); max-height: min(520px, 76vh); box-sizing: border-box; overflow: hidden; margin-top: 15vh; margin-bottom: auto; }
+.quote-card [role="listbox"] { flex: 0 1 auto; min-height: 0; }
+.quote-card [role="option"]:not([aria-selected="true"]) { background: transparent; }
+.quote-card [role="option"] { gap: 3px; padding: 8px 10px; white-space: normal; }
+.quote-card .quote-card-title { font-weight: 600; }
+.quote-card .quote-card-title em { margin-inline-start: 8px; font-size: 11px; font-weight: 400; font-style: normal; color: var(--muted); }
+.quote-card small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; font-size: 12.5px; line-height: 1.45; white-space: normal; }
+.quote-card mark { background: none; color: var(--ink); font-weight: 600; }
+.quote-card p.quote-card-heading, .quote-card p.quote-card-keys { font-size: 11.5px; }
+.quote-card .quote-card-keys { display: flex; gap: 16px; }
 .zotero-dialog { width: min(500px, 92vw); }
 .zotero-dialog .zotero-form { grid-template-rows: none; height: auto; display: grid; gap: 8px; min-width: 0; }
 .zotero-form label:not(.zotero-full-text) { display: grid; gap: 6px; min-width: 0; }

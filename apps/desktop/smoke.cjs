@@ -956,6 +956,21 @@ if (!process.versions.electron) {
         await wait(300);
         assert.equal(await run('!!document.querySelector(".cm-tooltip-autocomplete")'), false);
         await run(view + '.dispatch({changes:{from:' + view + '.state.doc.length-10,to:' + view + '.state.doc.length}});0');
+        // Quote a Card (⇧⌘K): words from inside a card find it, Return puts its passage in, and the cursor is back.
+        const quotedId = 'Research/Quotable by its words.md';
+        writeFileSync(path.join(vault, quotedId), '---\ntype: research\n---\n# Quotable by its words\n\n## Quotation\n\n> A marmoset remembers the ledger.[^1]\n\n[^1]: Smoke Author, *Smoke Book*, 7.\n');
+        await waitFor(`!!document.querySelector('.library-folder[data-path="Research"], .exposition-list, .chrome-library')`, 'the library');
+        await wait(2500);
+        const beforeQuote = await run(view + '.state.doc.toString()');
+        await append('\n\nThe marmoset keeps a ledger ');
+        await run(view + '.focus();' + view + '.contentDOM.dispatchEvent(new KeyboardEvent("keydown",{key:"K",code:"KeyK",keyCode:75,shiftKey:true,metaKey:process_mac,ctrlKey:!process_mac,bubbles:true,cancelable:true}));0'.replace(/process_mac/g, String(process.platform === 'darwin')));
+        await waitFor(`document.querySelector('.quote-card [role=option]')?.textContent.includes('Quotable by its words')`, 'a card that fits the sentence');
+        await page.insertText('marmoset remembers');
+        await waitFor(`document.querySelector('.quote-card mark')?.textContent === 'marmoset remembers'`, 'the words found inside the card');
+        await run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));0`);
+        await waitFor(rawCard + '.includes("> A marmoset remembers the ledger.[^") && !document.querySelector(".quote-card") && document.activeElement?.classList.contains("cm-content")', 'the passage in the writing');
+        assert.match(await run(view + '.state.doc.toString()'), /Smoke Author, \*Smoke Book\*, 7\./);
+        await run(view + '.dispatch({changes:{from:0,to:' + view + '.state.doc.length,insert:' + JSON.stringify(beforeQuote) + '}});0');
         // A bibliography needs neither Zotero nor an add-on: any source in a footnote will do.
         const beforeSources = await run(view + '.state.doc.toString()');
         await append('\n\nRead slowly.[^bacon]\n\n[^bacon]: Francis Bacon, *Essays*, [3](/Attachments/Essays.pdf#page=3&highlight=AB).\n');
