@@ -4,7 +4,7 @@
 
 Zotero Highlights (started on `codex/zotero-highlights`) is finished on `claude/universal`: Highlights… in the card toolbar and Import Zotero Highlights… in the card menu open a Zotero source, list its highlights and underlines, and insert the chosen ones as cited quotations. It was tested against a stand-in Zotero server (`NOTEBAUER_AUTHOR=1 NOTEBAUER_ZOTERO_HIGHLIGHTS=1 node smoke.cjs`), not yet against a real Zotero library. `codex/zotero-highlights` still holds an older uncommitted copy: continue from `claude/universal`.
 
-The icon is the cream stacked cards with an N and a red bookmark. Every size, for desktop, mobile, the clippers and the website, comes from `design/icon/notebauer-icon.png` through `node design/icon/make-icons.mjs <notebauer-site folder>`. Don't restore the dark card icon.
+The icon is a mallet on paper: brick-red head, dark handle (Wilbur chose it, 24 Dec, replacing the stacked cards with an N). Every size, for desktop, mobile, the clippers, the Zotero plugin and the website, comes from `design/icon/notebauer-icon.svg` through `node design/icon/make-icons.mjs <notebauer-site folder>`. The menu bar has the same mallet in one colour (`apps/desktop/assets/malletTemplate.png`).
 
 ## Desktop 1.0.29 bug pass
 

@@ -1,4 +1,4 @@
-// Writes every Notebauer icon from one picture, design/icon/notebauer-icon.png, so none is ever left behind.
+// Writes every Notebauer icon from one picture, design/icon/notebauer-icon.svg, so none is ever left behind.
 // Needs rsvg-convert, ffmpeg and (on a Mac) iconutil. Run: node design/icon/make-icons.mjs [path to notebauer-site]
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
@@ -8,42 +8,37 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const site = process.argv[2];
-const cream = '#fdf9f4', rim = '#e4dfd7';
-const master = 'data:image/png;base64,' + readFileSync(new URL('notebauer-icon.png', import.meta.url)).toString('base64');
+// The mallet alone, as the picture has it: about its own middle, before it is placed in the square.
+const drawing = readFileSync(new URL('notebauer-icon.svg', import.meta.url), 'utf8');
+const paper = /<linearGradient[\s\S]*?<\/linearGradient>/.exec(drawing)[0];
+const placing = /<g transform="translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\) rotate\(45\)">([\s\S]*?)<\/g>/.exec(drawing);
 const temp = mkdtempSync(path.join(tmpdir(), 'nb-icons-'));
 
-// The cards alone (the picture's own white corners and rim are cut away), in the picture's 1254-point space.
-const defs = `<clipPath id="art"><rect x="120" y="295" width="960" height="690"/></clipPath>`;
-const cards = `<g clip-path="url(#art)"><image width="1254" height="1254" href="${master}"/></g>`;
-/** The cards in a square of `size`. zoom 1 is the picture's own composition; larger ones are centred on the cards. */
+/** The mallet in a square of `size`; zoom 1 is the picture's own composition. */
 const placed = (size, zoom = 1) => {
-  const scale = size / 1254 * zoom;
-  const x = zoom === 1 ? 0 : size / 2 - 598 * scale, y = zoom === 1 ? 0 : size / 2 - 638 * scale;
-  return `<g transform="translate(${x} ${y}) scale(${scale})">${cards}</g>`;
+  const [, x, y, scale, mallet] = placing;
+  return `<g transform="scale(${size / 1024}) translate(512 512) scale(${zoom}) translate(${x - 512} ${y - 512}) scale(${scale}) rotate(45)">${mallet}</g>`;
 };
-/** The rounded cream tile, `size` across, at x, y. */
-const tile = (x, y, size, zoom) => `<g transform="translate(${x} ${y})"><rect x="${size * .002}" y="${size * .002}" width="${size * .996}" height="${size * .996}"
-  rx="${size * .2246}" fill="${cream}" stroke="${rim}" stroke-width="${size * .004}"/>${placed(size, zoom)}</g>`;
-const svg = (w, h, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><defs>${defs}</defs>${body}</svg>`;
+/** The rounded paper tile, `size` across, at x, y. */
+const tile = (x, y, size, zoom) => `<g transform="translate(${x} ${y})"><rect width="${size}" height="${size}" rx="${size * .2246}" fill="url(#paper)"/>${placed(size, zoom)}</g>`;
+const svg = (w, h, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><defs>${paper}</defs>${body}</svg>`;
 
-const full = zoom => svg(1024, 1024, `<rect width="1024" height="1024" fill="${cream}"/>${placed(1024, zoom)}`);
+const full = zoom => svg(1024, 1024, `<rect width="1024" height="1024" fill="url(#paper)"/>${placed(1024, zoom)}`);
 const rounded = zoom => svg(1024, 1024, tile(0, 0, 1024, zoom));
 const mac = zoom => svg(1024, 1024, tile(100, 100, 824, zoom)); // Apple's margin around the tile
-const round = svg(1024, 1024, `<circle cx="512" cy="512" r="510" fill="${cream}" stroke="${rim}" stroke-width="4"/>${placed(1024, .98)}`);
-const foreground = svg(1024, 1024, `<rect width="1024" height="1024" fill="${cream}"/>${placed(1024, .78)}`); // inside Android's safe zone
+const round = svg(1024, 1024, `<circle cx="512" cy="512" r="512" fill="url(#paper)"/>${placed(1024, .94)}`);
+const foreground = svg(1024, 1024, `<rect width="1024" height="1024" fill="url(#paper)"/>${placed(1024, .72)}`); // inside Android's safe zone
 const splash = (w, h) => { const size = Math.min(w, h) * .3; return svg(w, h, `<rect width="${w}" height="${h}" fill="#fff"/>${tile((w - size) / 2, (h - size) / 2, size)}`); };
 
 function png(source, out, width, height = width, opaque = false) {
   const from = path.join(temp, 'i.svg'), to = path.join(temp, 'i.png');
   writeFileSync(from, source);
   mkdirSync(path.dirname(out), { recursive: true });
-  // Drawn large and averaged down: rsvg alone skips pixels and breaks the lines at small sizes.
-  const over = Math.max(1, Math.ceil(1024 / Math.max(width, height)));
-  execFileSync('rsvg-convert', ['--unlimited', '-w', String(width * over), '-h', String(height * over), from, '-o', to]);
-  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', to, '-vf', `scale=${width}:${height}:flags=area`, '-pix_fmt', opaque ? 'rgb24' : 'rgba', out]);
+  execFileSync('rsvg-convert', ['-w', String(width), '-h', String(height), from, '-o', opaque ? to : out]);
+  if (opaque) execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', to, '-pix_fmt', 'rgb24', out]);
 }
-// Small sizes draw the cards larger, so the N still reads.
-const zoomFor = size => size <= 16 ? 1.3 : size <= 32 ? 1.28 : size <= 64 ? 1.16 : 1;
+// Small sizes draw the mallet a little larger, so it still reads.
+const zoomFor = size => size <= 16 ? 1.2 : size <= 32 ? 1.14 : size <= 64 ? 1.06 : 1;
 
 const desktop = root + 'apps/desktop/';
 png(mac(), desktop + 'build-resources/icon.png', 1024);
@@ -55,6 +50,8 @@ execFileSync('iconutil', ['-c', 'icns', set, '-o', desktop + 'build-resources/ic
 for (const browser of ['chromium', 'firefox']) for (const size of [16, 32, 48, 128]) {
   png(rounded(zoomFor(size)), `${desktop}browser-clipper/${browser}/icon${size}.png`, size);
 }
+
+for (const [name, size] of [['icon', 48], ['icon@2x', 96]]) png(rounded(1.06), `${root}packages/zotero-plugin/icons/${name}.png`, size);
 
 const ios = root + 'apps/mobile/ios/App/App/Assets.xcassets/';
 png(full(), ios + 'AppIcon.appiconset/AppIcon-512@2x.png', 1024, 1024, true);
@@ -73,7 +70,7 @@ for (const [density, w, h] of [['mdpi', 480, 320], ['hdpi', 800, 480], ['xhdpi',
 png(splash(480, 320), res + 'drawable/splash.png', 480, 320);
 writeFileSync(res + 'values/ic_launcher_background.xml', `<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">${cream.toUpperCase()}</color>
+    <color name="ic_launcher_background">#E7E0D4</color>
 </resources>`);
 
 if (site) {
@@ -84,16 +81,17 @@ if (site) {
   png(rounded(), brand + 'app-icon.png', 256);
   png(rounded(), brand + 'app-icon-256.png', 256);
   png(rounded(), brand + 'app-icon@2x.png', 512);
-  const embed = (size, zoom) => { png(rounded(zoom), path.join(temp, 'e.png'), size); return 'data:image/png;base64,' + readFileSync(path.join(temp, 'e.png')).toString('base64'); };
-  const picture = zoom => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="Notebauer"><title>Notebauer</title><image width="256" height="256" href="${embed(256, zoom)}"/></svg>\n`;
-  writeFileSync(path.join(site, 'favicon.svg'), picture(1.16));
+  const picture = zoom => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Notebauer"><title>Notebauer</title><defs>${paper}</defs>${tile(0, 0, 1024, zoom)}</svg>\n`;
+  writeFileSync(path.join(site, 'favicon.svg'), picture(1.06));
   writeFileSync(brand + 'app-icon.svg', picture(1));
   writeFileSync(brand + 'mark.svg', picture(1));
   // The wordmark stays; only the picture beside it changes.
-  const logo = readFileSync(brand + 'logo.svg', 'utf8');
-  const next = logo.replace(/href="data:image\/png;base64,[^"]*"/, `href="${embed(256, 1.1)}"`);
-  if (next === logo) console.warn('logo.svg: no picture replaced (already current?)');
-  writeFileSync(brand + 'logo.svg', next);
+  for (const name of ['logo.svg', 'logo-light.svg']) {
+    const logo = readFileSync(brand + name, 'utf8');
+    const next = logo.replace(/href="data:image\/[^"]*"/, `href="data:image/svg+xml;base64,${Buffer.from(picture(1.04)).toString('base64')}"`);
+    if (next === logo) console.warn(`${name}: no picture replaced (already current?)`);
+    writeFileSync(brand + name, next);
+  }
 }
 rmSync(temp, { recursive: true });
 console.log('Icons written.');
