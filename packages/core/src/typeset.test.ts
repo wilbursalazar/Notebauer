@@ -65,6 +65,15 @@ test('builds a card job with options, ids and the theme header', () => {
   assert.equal(job.gray, false);
 });
 
+test('cards print on 3 × 5 or 4 × 6 stock, either way up', () => {
+  const page = (cardSize: any, portrait: boolean) => /width: \d+in, height: \d+in/.exec(buildJob([{ id: 'a.md', text: '# A' }],
+    { kind: 'card', portrait, fontSize: 9 }, false, { ...DEFAULT_LAYOUT, cardSize }, 'LAYOUT', 'PLOT').files['layout-options.typ'])![0];
+  assert.equal(page('4x6', false), 'width: 6in, height: 4in');
+  assert.equal(page('4x6', true), 'width: 4in, height: 6in');
+  assert.equal(page(undefined, true), 'width: 3in, height: 5in');
+  assert.equal(page('a4', false), 'width: 5in, height: 3in');
+});
+
 test('a math snippet measures its ink, so a fraction below the line is not cut off; cards keep normal line edges', async () => {
   const snippet = buildJob([{ id: '', text: '$x = (-b) / (2 a)$' }], { kind: 'snippet', fontSize: 16 }, false, DEFAULT_LAYOUT, 'LAYOUT', 'PLOT');
   assert.match(snippet.files['layout-options.typ'], /#let card-snippet = true/);

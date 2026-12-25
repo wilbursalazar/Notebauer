@@ -49,7 +49,7 @@ public class NotebauerPrintPlugin extends Plugin {
             String title = call.getString("title", "Notebauer");
             PrintAttributes.MediaSize size = width == 8.5 && height == 11
                 ? PrintAttributes.MediaSize.NA_LETTER
-                : new PrintAttributes.MediaSize("NOTEB_CARD", "3 × 5 in card",
+                : new PrintAttributes.MediaSize("NOTEB_CARD", Math.round(Math.min(width, height)) + " × " + Math.round(Math.max(width, height)) + " in card",
                     (int) Math.round(width * 1000), (int) Math.round(height * 1000));
             PrintAttributes attributes = new PrintAttributes.Builder().setMediaSize(size).build();
             getActivity().runOnUiThread(() -> {

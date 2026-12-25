@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url';
 import { cardInfo } from './card-info.js';
-import CardFormatting, { OutputStyle } from './card-formatting.jsx';
+import CardFormatting, { OutputStyle, cardDimensions } from './card-formatting.jsx';
 import { previewLinkButtons } from '../shared/preview-links.mjs';
 import { Glyph } from './icons.jsx';
 import { manuscriptUses } from './exposition-stacks.js';
@@ -305,7 +305,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
     ['File', parts.at(-1) ?? 'Unsaved draft'], ['Folder', parts.slice(0, -1).join('/') || 'Vault'],
     ['Created', created == null ? '—' : dates.format(created)],
     ['Modified', metadata?.modified_at == null ? '—' : dates.format(metadata.modified_at)],
-    [isDocument ? 'Paper' : 'Card size', isDocument ? 'Default document paper' : `${portrait ? '3 × 5 in' : '5 × 3 in'} · ${layout.margin}/8 in inset`],
+    [isDocument ? 'Paper' : 'Card size', isDocument ? 'Default document paper' : `${cardDimensions(layout, portrait)} in · ${layout.margin}/8 in inset`],
     ['Printing', 'Print at 100% scale'],
     ['Words', info.words], ['Characters', info.characters], ['Linked cards', links?.outgoing.length ?? 0], ['Backlinks', links?.incoming.length ?? 0],
     ...(uses.length ? [['Used in', uses.map(use => use.section ? `${use.title} · ${use.section}` : use.title).join('; ')]] : []),
@@ -363,7 +363,7 @@ export default function CardPreview({ card, getText, schedule, enabled = true, p
         <button type="button" className="preview-zoom-level" aria-label="Fit preview" title={`Fit (${Math.round(zoom * 100)}%)`} disabled={!pdf} onClick={() => zoomTo(1)}><Glyph name="fullscreen" size={12} /></button>
       </div>}
       {card && !isDocument && <div className="preview-card-tools" role="group" aria-label="Card shape">
-          <button type="button" aria-label="Card orientation" title={portrait ? 'Portrait 3 × 5 (click for landscape)' : 'Landscape 5 × 3 (click for portrait)'}
+          <button type="button" aria-label="Card orientation" title={`${portrait ? 'Portrait' : 'Landscape'} ${cardDimensions(layout, portrait)} (click for ${portrait ? 'landscape' : 'portrait'})`}
             disabled={!card || busy} onClick={() => setPortrait(!portrait)}><span className={`preview-orientation${portrait ? ' portrait' : ''}`} /></button>
           <select aria-label="Preview text size" title="Text size" value={fontSize} disabled={!card || busy} onChange={event => setFontSize(Number(event.target.value))}>
             {cardFontSizes.map(size => <option key={size} value={size}>{size}</option>)}

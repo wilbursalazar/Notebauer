@@ -4,6 +4,10 @@
 import { habitFromMarkdown, habitTypst, printedCalloutLine } from './blocks.ts';
 import { HEADER, legacyFilenameId, positionedTags } from './text.ts';
 
+export type CardSize = '3x5' | '4x6';
+/** Short and long side in inches. */
+export const CARD_SIZES: Record<CardSize, [number, number]> = { '3x5': [3, 5], '4x6': [4, 6] };
+
 export interface CardLayout {
   margin: number;
   dotGrid: boolean;
@@ -11,10 +15,12 @@ export interface CardLayout {
   hyphenate: boolean;
   themeHeader: 'off' | 'left' | 'right';
   linkNumbers: boolean;
+  /** Index card stock: '3x5' (the default) or '4x6'. */
+  cardSize?: CardSize;
 }
 
 export const DEFAULT_LAYOUT: CardLayout = {
-  margin: 3, dotGrid: false, justify: true, hyphenate: false, themeHeader: 'left', linkNumbers: true,
+  margin: 3, dotGrid: false, justify: true, hyphenate: false, themeHeader: 'left', linkNumbers: true, cardSize: '3x5',
 };
 
 /** A link to an index subject, numbered when the subject has a Zettel ID. */
@@ -226,7 +232,8 @@ export function buildJob(cards: JobCard[], page: Page, color: boolean, layout: C
   const themeHeader = page.kind === 'card' ? layout.themeHeader : 'off';
   let pageSpec: string, fontSize: number, background = 'none';
   if (page.kind === 'card') {
-    const [width, height] = page.portrait ? [3, 5] : [5, 3];
+    const [short, long] = CARD_SIZES[layout.cardSize ?? '3x5'] ?? CARD_SIZES['3x5'];
+    const [width, height] = page.portrait ? [short, long] : [long, short];
     const margin = marginPoints(layout.margin);
     const inset = 2 * margin;
     if (layout.dotGrid) background = `place(top + left, dx: ${margin}pt, dy: ${margin}pt, rect(width: 100% - ${inset}pt, height: 100% - ${inset}pt, stroke: none, fill: tiling(size: (12pt, 12pt), place(dx: 2.55pt, dy: 2.55pt, circle(radius: 0.45pt, fill: cmyk(0%, 0%, 0%, 28%))))))`;

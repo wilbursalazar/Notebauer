@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 import { ChromeIcon, RailIconsSetting } from './app-layout.jsx';
-import { themePositions } from './card-formatting.jsx';
+import { cardSizes, themePositions } from './card-formatting.jsx';
 import { accentColor, CARD_OVERFLOW, CARD_ROWS, COLOUR_MARKS, RESEARCH_CARDS, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, NEW_CARD_TYPES, ZETTEL_ID_STYLES, ZOOM_OPTIONS } from './app-layout.js';
 import { appearanceOptions, parseThemePack } from './appearance.js';
 import { CommunityAddons, LibraryAddons, SnippetsSection, ThemesTab } from './theme-library.jsx';
@@ -18,7 +18,7 @@ const tabs = [
   ['manuscripts', 'Exposition', 'exposition', 'writing workspace outline bar chapter font typeface line width paragraph spacing text size zoom'],
   ['reader', 'Reader & Zotero', 'bibliography', 'pdf ebook highlight card citation style research'],
   ['capture', 'Capture', 'bolt', 'quick shortcut hotkey clipper browser extension pairing code chrome firefox'],
-  ['printing', 'Printing', 'printer', 'card preview output document page margins theme placement justify hyphenate grid dot links numbers typst typesetting'],
+  ['printing', 'Printing', 'printer', 'card size 3x5 4x6 paper preview output document page margins theme placement justify hyphenate grid dot links numbers typst typesetting'],
   ['vault', 'Vault & Backups', 'folder', 'files folder finder location snapshots history restore recovery'],
   ['themes', 'Themes', 'palette', 'appearance packs css snippets customize colors install import'],
   ['addons', 'Add-ons', 'plus', 'addons plugins community extensions commands templates install import calendar ' + OFFICIAL_ADDONS.map(addon => addon.name.toLowerCase()).join(' ')],
@@ -406,6 +406,7 @@ export default function SettingsDialog({ open, close, values, change, arrangemen
       {tab === 'printing' && <>
         <section><h3>Preview and output</h3>
           {select('output', 'Page format', [['card', 'Index Card'], ['document', 'Document']])}
+          {select('cardSize', 'Card size', cardSizes)}
           {toggle('dotGrid', 'Dot grid on cards')}
         </section>
         <section><h3>Text on cards</h3>

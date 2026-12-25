@@ -14,7 +14,7 @@ import { haptics } from './haptics.js';
 import { pictures } from '../shared/pictures.js';
 import { keepBoth, keepUnsaved, keepUnsavedNow, newSlot, openEditor, recoverUnsaved, sameText, settleEditors, textEdit, writtenEdit } from './unsaved.js';
 import CardPreview, { cardFontSizes, initialPortrait } from '../desktop/preview.jsx';
-import { savedCardLayout } from '../desktop/card-formatting.jsx';
+import { cardDimensions, cardSizes, savedCardLayout } from '../desktop/card-formatting.jsx';
 import { displayCardTitle, EXPOSITION_FONTS, EXPOSITION_SPACING, EXPOSITION_WIDTHS, INTERFACE_ZOOM, zettelTreeTarget, interfacePreferences, readPreferences, zettelTimestamp } from '../desktop/app-layout.js';
 import { relocationSummary } from '../desktop/library-file-ops.js';
 import { cardLink, pdfLink, resolveCardLink } from '../desktop/card-links.js';
@@ -1251,7 +1251,7 @@ function Settings({ library, close, chooseVault }) {
   const changeFontSize = value => { setFontSize(value); localStorage.setItem('card-font-size', String(value)); };
   const [writingStyle, setWritingStyle] = useState(() => interfacePreferences(localStorage));
   const changeWriting = (field, key, value) => { setWritingStyle(current => ({ ...current, [field]: value })); localStorage.setItem(key, String(value)); };
-  const changeDotGrid = value => { const next = { ...layout, dotGrid: value }; setLayout(next); localStorage.setItem('card-layout', JSON.stringify(next)); };
+  const changeLayout = change => { const next = { ...layout, ...change }; setLayout(next); localStorage.setItem('card-layout', JSON.stringify(next)); };
   return <><Sheet title="Settings" close={() => { if (!over) close(); }}>
     <h2 className="m-section">Appearance</h2>
     <ul className="m-list m-inset">
@@ -1261,11 +1261,13 @@ function Settings({ library, close, chooseVault }) {
     </ul>
     <h2 className="m-section">Cards</h2>
     <ul className="m-list m-inset">
+      <li><label className="m-row-static">Card size<select aria-label="Card size" value={layout.cardSize} onChange={event => changeLayout({ cardSize: event.target.value })}>
+        {cardSizes.map(([key, title]) => <option key={key} value={key}>{title}</option>)}</select></label></li>
       <li><label className="m-row-static">Orientation<select aria-label="Orientation" value={portrait ? 'portrait' : 'landscape'} onChange={event => changePortrait(event.target.value === 'portrait')}>
-        <option value="landscape">Landscape (5 × 3 in)</option><option value="portrait">Portrait (3 × 5 in)</option></select></label></li>
+        <option value="landscape">Landscape ({cardDimensions(layout, false)} in)</option><option value="portrait">Portrait ({cardDimensions(layout, true)} in)</option></select></label></li>
       <li><label className="m-row-static">Text size<select aria-label="Text size" value={fontSize} onChange={event => changeFontSize(Number(event.target.value))}>
         {cardFontSizes.map(size => <option key={size} value={size}>{size} pt</option>)}</select></label></li>
-      <li><label className="m-row-static">Dot grid<input type="checkbox" role="switch" aria-label="Dot grid" checked={layout.dotGrid} onChange={event => changeDotGrid(event.target.checked)} /></label></li>
+      <li><label className="m-row-static">Dot grid<input type="checkbox" role="switch" aria-label="Dot grid" checked={layout.dotGrid} onChange={event => changeLayout({ dotGrid: event.target.checked })} /></label></li>
     </ul>
     <p className="m-footnote">Previews and printed cards use these, as on the Mac.</p>
     <h2 className="m-section">Exposition</h2>

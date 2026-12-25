@@ -1939,6 +1939,18 @@ if (!process.versions.electron) {
         && /^---\ncardify_index: true\nuid: \w+\n---\n# Mnemonics\n\n- \[\[Mind palaces\]\]\n$/.test(readFileSync(mnemonics, 'utf8'));
       if (!registerConverted) console.log('register:', require('node:fs').existsSync(mnemonics) && readFileSync(mnemonics, 'utf8'));
       await wait(200);
+      // Settings ▸ Printing ▸ Card size: 4 × 6 stock. The export below is made on it (the print job above was 3 × 5).
+      const chooseCardSize = async value => {
+        await openSettings();
+        await waitFor('Boolean(document.querySelector("#settings-tab-printing"))', 'Settings for printing');
+        await run('document.querySelector("#settings-tab-printing").click(); 0');
+        await waitFor('[...document.querySelectorAll(".chrome-settings-panel select")].some(e => [...e.options].some(o => o.value === "4x6"))', 'the card stock setting');
+        await run(`(() => { const select = [...document.querySelectorAll('.chrome-settings-panel select')].find(e => [...e.options].some(o => o.value === '4x6'));
+          Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, '${value}'); select.dispatchEvent(new Event('change', { bubbles: true })); })(); 0`);
+        await wait(100);
+        await run('document.querySelector("dialog[open]")?.close(); 0');
+      };
+      await chooseCardSize('4x6');
       // Export PDF… from the card actions menu: the card typeset at card size, saved where chosen.
       const exported = path.join(profile, 'Exported card.pdf');
       require('electron').dialog.showSaveDialog = async () => ({ canceled: false, filePath: exported });
@@ -1949,7 +1961,8 @@ if (!process.versions.electron) {
       const exportedPDF = require('node:fs').existsSync(exported) ? readFileSync(exported) : Buffer.alloc(0);
       const exportedBox = /\/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)/.exec(exportedPDF.toString('latin1'));
       const exportPdf = exportedPDF.subarray(0, 5).toString() === '%PDF-' && Boolean(exportedBox)
-        && Math.abs(Math.min(+exportedBox[1], +exportedBox[2]) - 216) < 2;
+        && Math.abs(Math.min(+exportedBox[1], +exportedBox[2]) - 288) < 2 && Math.abs(Math.max(+exportedBox[1], +exportedBox[2]) - 432) < 2;
+      await chooseCardSize('3x5');
       if (!exportPdf) console.log('export pdf:', { size: exportedPDF.length, box: exportedBox?.slice(1) });
       // Maps owns the former board shortcut. Generate, group and send in the same workspace.
       await run(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', code: 'KeyB', altKey: true, metaKey: true, bubbles: true })); 0`);
