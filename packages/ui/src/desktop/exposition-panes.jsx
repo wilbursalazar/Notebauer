@@ -1,3 +1,4 @@
+import { passagesIn } from './quote-card.js';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 import { ChromeIcon, ChromeMenu, SECTION_TYPE, SectionStack } from './app-layout.jsx';
@@ -296,7 +297,7 @@ export function DetachedManuscriptResearch({ cardText, manuscript, text, section
 
 export function ManuscriptResearch({ cardText = 'full', sections, active, allCards, cardsFor, foldersFor, groupsFor, folded, setFolded, reveal, showColors, vaultKey, vaultSession, manuscriptPath,
   select, open, insert, cite, add, addGroup, remove, unlink, unlinkGroup, makeSection, context, place, moveSection,
-  paneMenu = [], printCards, makeBoard, moveCard, moveTargets, busy, onPointerEnter, onPointerLeave, progressFor = null, setGoalFor = null }) {
+  paneMenu = [], printCards, makeBoard, moveCard, moveTargets, busy, onPointerEnter, onPointerLeave, progressFor = null, setGoalFor = null, writing = '', showInWriting = null }) {
   const list = useRef(null);
   const [appendTarget, setAppendTarget] = useState(false);
   const [backgroundTarget, setBackgroundTarget] = useState(false);
@@ -315,12 +316,19 @@ export function ManuscriptResearch({ cardText = 'full', sections, active, allCar
     let current = true;
     invoke('read_research_texts', { vaultKey, ids }).then(texts => {
       if (current) setPassages({ vaultKey, vaultSession, text: new Map(Object.entries(texts).map(
-        ([id, raw]) => [id, researchCardText(raw)])) });
+        ([id, raw]) => [id, researchCardText(raw)])), raw: new Map(Object.entries(texts)) });
     }).catch(() => {});
     return () => { current = false; };
   }, [vaultKey, vaultSession, request]);
   const textFor = passages?.vaultKey === vaultKey && passages?.vaultSession === vaultSession
     ? id => passages.text.get(id) : undefined;
+  // Which of the cards are already in the writing, and where: what is left stands out.
+  const used = useMemo(() => {
+    const place = passagesIn(writing);
+    return new Map([...passages?.raw ?? []].map(([id, raw]) => [id, place(raw)]).filter(([, at]) => at >= 0));
+  }, [passages, writing]);
+  const [hideUsed, setHideUsed] = useState(() => localStorage.getItem('research-hide-used') === 'true');
+  const toggleUsed = () => { localStorage.setItem('research-hide-used', String(!hideUsed)); setHideUsed(!hideUsed); };
   const allFolded = sections.length > 0 && sections.every(section => folded.has(section.key));
   useLayoutEffect(() => {
     if (!reveal) return;
@@ -354,7 +362,7 @@ export function ManuscriptResearch({ cardText = 'full', sections, active, allCar
         ? `Make a Map from ${selectedCards.length} Chosen Cards` : 'Make a Map from These Cards',
       run: () => makeBoard(selectedCards.length ? selected : research),
     }] : []),
-    ...(allResearchCards.length ? [{ label: 'Choose All Cards', run: chooseAll }] : []),
+    ...(allResearchCards.length ? [{ label: 'Choose All Cards', run: chooseAll }, { label: 'Hide Used Cards', checked: hideUsed, run: toggleUsed }] : []),
   ];
   function onKeyDown(event) {
     if (busy || event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
@@ -404,6 +412,7 @@ export function ManuscriptResearch({ cardText = 'full', sections, active, allCar
       }}>
       {!sections.length && <p className="research-empty">Add a heading to start a section and collect its research.</p>}
       {research.map(({ section, cards }) => <SectionStack key={section.key} section={section} cards={cards} showColors={showColors}
+        used={used} hideUsed={hideUsed} showUsed={toggleUsed} showInWriting={showInWriting && (card => showInWriting(used.get(card.id)))}
         textFor={textFor} progress={progressFor?.(section) ?? null} setGoal={setGoalFor && (() => setGoalFor(section))}
         folders={foldersFor(section.key)} unlink={unlink && (folder => unlink(section.key, folder))}
         groups={groupsFor(section.key)} unlinkGroup={unlinkGroup && (group => unlinkGroup(section.key, group))}

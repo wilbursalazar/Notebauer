@@ -307,6 +307,9 @@ export function duplicateBlock(text: string, index: number): BlockEdit {
 export function moveBlock(text: string, index: number, target: number): BlockEdit {
   const blocks = parseBlocks(text);
   const last = subtreeEnd(blocks, index);
+  // The end is above the footnotes, not below them.
+  const notes = endNotes(text, blocks);
+  if (notes >= 0 && index < notes) target = Math.min(target, notes);
   if (target >= index && target <= last + 1) return { text, caret: blocks[index].to };
   const moving = text.slice(blocks[index].from, blocks[last].to);
   const [cutFrom, cutTo] = removalRange(text, blocks, index, last);
@@ -327,6 +330,56 @@ export function moveBlock(text: string, index: number, target: number): BlockEdi
   const end = shift(previous.to);
   const lead = separator(previous, blocks[index]);
   return { text: without.slice(0, end) + lead + moving + join + without.slice(at), caret: end + lead.length + moving.length };
+}
+
+/** The first of the footnotes that close the card, or -1. */
+function endNotes(text: string, blocks: Block[]): number {
+  let first = -1;
+  for (let index = blocks.length - 1; index >= 0; index--) {
+    if (blocks[index].kind !== 'paragraph' || !/^\[\^[^\]\s]+\]:/.test(text.slice(blocks[index].from, blocks[index].to))) break;
+    first = index;
+  }
+  return first;
+}
+
+/**
+ * Moves the whole blocks the selection touches past the one above (or below), keeping the selection on them:
+ * a passage goes where a line would. Null where lines should move instead (lists, tables, code, the notes);
+ * the same text back when there is nowhere to go (the title and the end notes stay put).
+ */
+export function moveSelection(text: string, anchor: number, head: number, up: boolean): { text: string; anchor: number; head: number } | null {
+  const blocks = parseBlocks(text);
+  const low = Math.min(anchor, head), high = Math.max(anchor, head);
+  let first = blocks.findIndex(block => block.to >= low);
+  let last = blocks.filter(block => block.from < high || block.from === low).length - 1;
+  if (first < 0 || last < first) return null;
+  const chosen = blocks.slice(first, last + 1);
+  if (chosen.every(block => isListKind(block.kind)) || chosen.some(block => ['table', 'habits', 'code', 'math'].includes(block.kind))) return null;
+  const inList = (index: number) => isListKind(blocks[index]?.kind);
+  while (inList(first) && inList(first - 1)) first--;
+  while (inList(last) && inList(last + 1)) last++;
+  const notes = endNotes(text, blocks), end = notes < 0 ? blocks.length : notes;
+  if (last >= end) return null;
+  let from = up ? first - 1 : last + 1, to = from;
+  const same = { text, anchor, head };
+  const titled = blocks[0].kind === 'heading1';
+  if (from < 0 || to >= end || (titled && (first === 0 || (up && from === 0)))) return same;
+  while (inList(from) && inList(from - 1) && up) from--;
+  while (inList(to) && inList(to + 1) && !up) to++;
+  const [a, b, c, d] = up ? [from, to, first, last] : [first, last, from, to];
+  const upper = text.slice(blocks[a].from, blocks[b].to), lower = text.slice(blocks[c].from, blocks[d].to);
+  // Blocks that touched were told apart by their kinds; in their new places only an empty line is sure to.
+  const loose = (gap: string) => (gap.split('\n').length > 2 ? gap : '\n\n');
+  const previous = a > 0 ? text.slice(blocks[a - 1].to, blocks[a].from) : '';
+  const next = d + 1 < blocks.length ? text.slice(blocks[d].to, blocks[d + 1].from) : '';
+  const lead = previous && !blocks[a - 1].kind.startsWith('heading') ? loose(previous) : previous;
+  const start = a > 0 ? blocks[a - 1].to : blocks[a].from;
+  const gap = loose(text.slice(blocks[b].to, blocks[c].from));
+  const result = text.slice(0, start) + lead + lower + gap + upper + (next ? loose(next) : '')
+    + text.slice(next ? blocks[d + 1].from : blocks[d].to);
+  const shift = start + lead.length + (up ? 0 : lower.length + gap.length) - blocks[first].from;
+  const place = (offset: number) => Math.max(blocks[first].from, Math.min(blocks[last].to, offset)) + shift;
+  return { text: result, anchor: place(anchor), head: place(head) };
 }
 
 /** Ticks or clears the to-do that starts blocks[index]. */

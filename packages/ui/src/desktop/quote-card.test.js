@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { alreadyQuoted, excerpt, writingNear } from './quote-card.js';
+import { excerpt, passagesIn, writingNear } from './quote-card.js';
 
 const card = '# The mind wanders\n\n## Quotation\n\n> There is no such thing as voluntary attention sustained for long.[^1]\n\n## Response\n\nComing back is the skill, café or no café.\n\n[^1]: William James, *Principles*, 420.\n';
 const show = pieces => pieces.map(piece => (piece.hit ? `<${piece.text}>` : piece.text)).join('');
@@ -17,9 +17,12 @@ test('a long card opens where the words are', () => {
   assert.match(seen, /^… .*<needle>.* …$/);
   assert.ok(seen.length < 215);
 });
-test('a passage already in the writing is known', () => {
-  assert.equal(alreadyQuoted(card, '# Essay\n\n> There is no such thing as voluntary attention sustained for long.[^3]\n\nComing back is the skill, café or no café.\n'), true);
-  assert.equal(alreadyQuoted(card, '# Essay\n\nNothing yet.'), false);
+test('a passage in the writing is known, even trimmed, edited around, or moved', () => {
+  const writing = '# Essay\n\nAs James says, “no such thing as voluntary *attention* sustained[^3] for long”, and so on.\n';
+  assert.equal(writing.slice(passagesIn(writing)(card)).startsWith('no such thing'), true);
+  assert.equal(passagesIn('# Essay\n\nNothing about voluntary attention yet.')(card), -1);
+  assert.equal(passagesIn('It said know thyself, twice.')('# Delphi\n\n> Know thyself.\n'), -1, 'two words are no proof');
+  assert.ok(passagesIn('So: all is flux.')('# Flux\n\n> All is flux.\n') >= 0);
 });
 test('what is being written: this paragraph and its heading', () => {
   assert.equal(writingNear('# On Drifting\n\nFirst part.\n\nA reader drifts, as James says ', 60).trim().replace(/\s+/g, ' '), 'On Drifting A reader drifts, as James says');

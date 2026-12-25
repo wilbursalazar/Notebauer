@@ -4,7 +4,7 @@ import { markdown, markdownKeymap } from '@codemirror/lang-markdown';
 import { codeFolding, foldedRanges, foldEffect, unfoldEffect, unfoldAll, syntaxTree } from '@codemirror/language';
 import { Compartment, EditorSelection, EditorState, Facet, Prec, RangeSet, StateEffect, StateField, Transaction } from '@codemirror/state';
 import { Decoration, EditorView, keymap, scrollPastEnd, showTooltip, tooltips, ViewPlugin, WidgetType } from '@codemirror/view';
-import { noteDefinition, noteNumbers } from './note-numbers.mjs';
+import { noteDefinition, noteNumbers, notesCited, notesStart, tidyNotes } from './note-numbers.mjs';
 import { blockOptionParts, blocks, slashCompletion } from './blocks-editor.mjs';
 import { foundField, matchAt, setFound, textMatches } from './text-find.mjs';
 import { readSelectionToolbar, selectionToolbarItems, SELECTION_TOOLBAR_KEY } from './selection-toolbar.mjs';
@@ -122,6 +122,29 @@ const noteField = StateField.define({
     });
     return touched ? noteNumbers(after.iterLines()) : value;
   },
+});
+// The writer's own edits keep the end notes in the order they are cited, and a deleted passage takes its note
+// with it (one undo brings both back). What is cut keeps its note, since it is likely on its way elsewhere.
+const tidyEndNotes = EditorState.transactionFilter.of(tr => {
+  const event = tr.annotation(Transaction.userEvent);
+  if (!tr.docChanged || !event || /^(?:undo|redo)/.test(event)) return tr;
+  let marked = false, gone = '', touched = false;
+  const before = tr.startState.doc;
+  tr.changes.iterChanges((from, to, start, end, inserted) => {
+    const removed = before.sliceString(from, to);
+    marked ||= removed.includes('[^') || (inserted.length > 1 && inserted.toString().includes('[^'));
+    gone += removed + '\n';
+  });
+  if (!marked) return tr;
+  const old = before.toString(), notes = notesStart(old);
+  // Someone editing the notes themselves is left to it; a passage arriving with its note at the end is not that.
+  if (notes >= 0) tr.changes.iterChanges((from, to, start, end, inserted) => {
+    touched ||= (to > from && to > notes) || (from >= notes && !/^\s*\[\^[^\]\s]+\]:/.test(inserted.toString()));
+  });
+  if (touched) return tr;
+  const edit = tidyNotes(tr.newDoc.toString(), tr.isUserEvent('delete.cut') ? new Set() : notesCited(gone));
+  if (!edit || tr.newSelection.ranges.some(range => range.to > edit.from)) return tr;
+  return [tr, { changes: edit, sequential: true }];
 });
 class NoteNumber extends WidgetType {
   constructor(text, own) { super(); this.text = text; this.own = own; }
@@ -411,7 +434,7 @@ const protectMetadata = EditorState.changeFilter.of(transaction => {
   transaction.changes.iterChangedRanges(from => { if (from < start) touchesMetadata = true; });
   return !touchesMetadata;
 });
-const liveMode = options => [titlePlaceholder, liveDecorations, blocks(options), keymap.of(markdownKeymap), EditorView.editorAttributes.of({ class: 'nb-live-mode' })];
+const liveMode = options => [titlePlaceholder, tidyEndNotes, liveDecorations, blocks(options), keymap.of(markdownKeymap), EditorView.editorAttributes.of({ class: 'nb-live-mode' })];
 const sourceMode = [
   EditorView.editorAttributes.of({ class: 'nb-source-mode' }),
   EditorView.contentAttributes.of({ autocorrect: 'off', spellcheck: 'false', writingsuggestions: 'false' }),

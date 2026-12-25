@@ -8,12 +8,13 @@
 //   • to-do boxes that tick with a click, and Swift's habit table drawn as a weekly grid.
 // Only hover, clicks and drags parse the whole card; typing costs one cheap scan for habit tables.
 import { startCompletion, pickedCompletion } from '@codemirror/autocomplete';
+import { isolateHistory } from '@codemirror/commands';
 import { EditorSelection, EditorState, Prec, StateField } from '@codemirror/state';
 import { Decoration, EditorView, keymap, ViewPlugin, WidgetType } from '@codemirror/view';
 
 import {
   calloutFold, setCalloutFold,
-  addHabit, bodyStart, calloutTitle as calloutName, addTableColumn, addTableRow, alignTableColumn, blockAt, parseTable, removeTableColumn, removeTableRow, setTableCell, blockTemplate, deleteBlock, duplicateBlock, HABIT_DAYS, insertBlock, moveBlock, parseBlocks,
+  addHabit, bodyStart, calloutTitle as calloutName, addTableColumn, addTableRow, alignTableColumn, blockAt, parseTable, removeTableColumn, removeTableRow, setTableCell, blockTemplate, deleteBlock, duplicateBlock, HABIT_DAYS, insertBlock, moveBlock, moveSelection, parseBlocks,
   parseHabitTable, removeHabit, renameHabit, subtreeEnd, toggleHabit, toggleTodo, turnInto, TURNABLE,
 } from '@notebauer/core/blocks.ts';
 
@@ -74,6 +75,23 @@ function change(view, next, caret, userEvent = 'input.block') {
   });
   return true;
 }
+
+// ⌥↑ and ⌥↓ move the paragraph, quotation or heading (or all that are selected), not one line of it.
+const moveBlocks = up => view => {
+  const { anchor, head } = view.state.selection.main;
+  if (view.state.selection.ranges.length > 1) return false;
+  const text = view.state.doc.toString();
+  const moved = moveSelection(text, anchor, head, up);
+  if (!moved) return false;
+  if (moved.text === text) return true;
+  let start = 0, end = 0;
+  while (text[start] === moved.text[start]) start++;
+  while (end < Math.min(text.length, moved.text.length) - start && text.at(-1 - end) === moved.text.at(-1 - end)) end++;
+  view.dispatch({ changes: { from: start, to: text.length - end, insert: moved.text.slice(start, moved.text.length - end) },
+    selection: { anchor: moved.anchor, head: moved.head }, scrollIntoView: true,
+    annotations: isolateHistory.of('full'), userEvent: 'move.line' });
+  return true;
+};
 
 const apply = (view, edit, focus = true) => {
   if (!edit) return false;
@@ -1250,6 +1268,7 @@ export function blocks({ links, blockMenu, renderMath, loadImage, pickImage, ope
   const picker = pickImage ? [ViewPlugin.define(view => { imagePickers.set(view, pickImage); return { destroy: () => imagePickers.delete(view) }; })] : [];
   if (openDiagram) picker.push(ViewPlugin.define(view => { diagramOpeners.set(view, openDiagram); return { destroy: () => diagramOpeners.delete(view) }; }));
   if (quoteCard) picker.push(ViewPlugin.define(view => { cardQuoters.set(view, quoteCard); return { destroy: () => cardQuoters.delete(view) }; }));
-  return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }, { key: 'Backspace', run: removeTodoMarker }])), caretAfterCheckbox, blockHandles(blockMenu), lineMarks, gridBlocks(blockMenu, links), foldedBlocks, ...picker,
+  return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }, { key: 'Backspace', run: removeTodoMarker },
+    { key: 'Alt-ArrowUp', run: moveBlocks(true) }, { key: 'Alt-ArrowDown', run: moveBlocks(false) }])), caretAfterCheckbox, blockHandles(blockMenu), lineMarks, gridBlocks(blockMenu, links), foldedBlocks, ...picker,
     ...(renderMath ? [mathBlocks(renderMath)] : []), ...(loadImage ? [imageBlocks(loadImage)] : [])];
 }

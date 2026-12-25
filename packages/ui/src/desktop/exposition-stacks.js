@@ -3,6 +3,7 @@
 // ("Manuscript · Title", manuscript: its path) with one pile per section, titled by the section's
 // key; cards dropped on a section join its pile. Kept free of React for node:test.
 
+import { notesStart, tidyNotes } from '../shared/note-numbers.mjs';
 import { pinKey, PinPaths } from './pin-keys.js';
 import { manuscriptOutline } from './app-layout.js';
 import { excludeFolderPin, linkedFolderFilter } from './board-folders.js';
@@ -303,6 +304,15 @@ export function planSectionMove(text, key, beforeKey) {
   const sections = manuscriptOutline(text);
   const moved = sections.find(section => section.key === key);
   if (!moved || beforeKey === key) return null;
+  // The footnotes that close the exposition belong to all of it: they stay last, whichever section moves.
+  const notes = notesStart(text);
+  if (notes > 0) {
+    const planned = planSectionMove(text.slice(0, notes), key, beforeKey);
+    if (!planned) return null;
+    const whole = planned.text.replace(/\n*$/, '\n\n') + text.slice(notes);
+    const tidy = tidyNotes(whole);
+    return { text: tidy ? whole.slice(0, tidy.from) + tidy.insert : whole, line: planned.line };
+  }
   const lines = text.split('\n');
   const start = moved.line - 1;
   const next = sections.find(section => section.index > moved.index && section.level <= moved.level);

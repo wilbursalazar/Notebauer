@@ -40,10 +40,29 @@ export function excerpt(raw, query = '', size = 190) {
   return pieces;
 }
 
-/** Whether the writing already has this card's passage in it. */
-export function alreadyQuoted(raw, writing) {
-  const opening = flat(researchCardText(raw)).slice(0, 80);
-  return opening.length > 20 && flat(writing.replace(/\[\^[^\]]+\]|^> ?|[*_=~`]/gm, '')).includes(opening);
+// Words in a row that make a passage recognizable, wherever it was moved and whatever was trimmed around it.
+const RUN = 7;
+const wordsOf = text => [...text.toLowerCase().matchAll(/[\p{L}\p{N}]+(?:['’]\p{L}+)*/gu)];
+const runs = (words, size, each) => { for (let at = 0; at + size <= words.length; at++) each(words.slice(at, at + size).map(word => word[0]).join(' '), words[at].index); };
+
+/** Finds cards' passages in a piece of writing: ask it for a card and it says where the passage starts, or -1. */
+export function passagesIn(writing) {
+  const words = wordsOf(writing.replace(/\[\^[^\]\s]+\]/g, marker => ' '.repeat(marker.length)));
+  const places = new Map();
+  runs(words, RUN, (run, at) => { if (!places.has(run)) places.set(run, at); });
+  return raw => {
+    const passage = wordsOf(researchCardText(raw));
+    if (passage.length >= RUN) {
+      let found = -1;
+      runs(passage, RUN, run => { if (found < 0) found = places.get(run) ?? -1; });
+      return found;
+    }
+    if (passage.length < 3) return -1;
+    const short = passage.map(word => word[0]).join(' ');
+    let found = -1;
+    runs(words, passage.length, (run, at) => { if (found < 0 && run === short) found = at; });
+    return found;
+  };
 }
 
 /** The writing just before the cursor, which says what card would fit: this paragraph, or the one before a new one. */

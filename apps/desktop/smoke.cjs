@@ -970,6 +970,17 @@ if (!process.versions.electron) {
         await run(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));0`);
         await waitFor(rawCard + '.includes("> A marmoset remembers the ledger.[^") && !document.querySelector(".quote-card") && document.activeElement?.classList.contains("cm-content")', 'the passage in the writing');
         assert.match(await run(view + '.state.doc.toString()'), /Smoke Author, \*Smoke Book\*, 7\./);
+        // Reordering: ⌥↑ carries the whole quotation past the paragraph above; deleting it takes its note, and undo brings both back.
+        const writing = () => run(view + '.state.doc.toString()');
+        const keyDown = (key, keyCode, mods) => run(view + `.contentDOM.dispatchEvent(new KeyboardEvent('keydown',{key:'${key}',code:'${key}',keyCode:${keyCode},bubbles:true,cancelable:true,${mods}}));0`);
+        await run(`(()=>{const v=${view};v.dispatch({selection:{anchor:v.state.doc.toString().indexOf('marmoset remembers')}})})();0`);
+        await keyDown('ArrowUp', 38, 'altKey:true');
+        await waitFor(rawCard + `.match(/> A marmoset remembers[^\\n]*\\n\\n+The marmoset keeps/) !== null`, 'the passage above the paragraph');
+        const withQuote = await writing();
+        await run(`(()=>{const v=${view};const l=v.state.doc.lineAt(v.state.selection.main.head);v.dispatch({changes:{from:l.from,to:l.to},userEvent:'delete.selection'})})();0`);
+        assert.doesNotMatch(await writing(), /Smoke Author, \*Smoke Book\*, 7\./, 'the note went with its passage');
+        await keyDown('z', 90, process.platform === 'darwin' ? 'metaKey:true' : 'ctrlKey:true');
+        assert.equal(await writing(), withQuote, 'one undo brings back the passage and its note');
         await run(view + '.dispatch({changes:{from:0,to:' + view + '.state.doc.length,insert:' + JSON.stringify(beforeQuote) + '}});0');
         // A bibliography needs neither Zotero nor an add-on: any source in a footnote will do.
         const beforeSources = await run(view + '.state.doc.toString()');

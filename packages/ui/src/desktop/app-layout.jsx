@@ -342,7 +342,9 @@ export const SECTION_TYPE = 'application/x-notebauer-section';
  */
 export function SectionStack({ section, cards, allCards, manuscriptPath, folders, groups, showColors, current, collapsed, toggle,
   jump, open, insert, cite, remove, unlink, add, addGroup, unlinkGroup, makeSection, context, moveSection, place = null,
-  chooseCard, isChosen, printSelection, moveTargets, moveCard, textFor, progress = null, setGoal = null }) {
+  chooseCard, isChosen, printSelection, moveTargets, moveCard, textFor, progress = null, setGoal = null,
+  used = new Map(), hideUsed = false, showUsed, showInWriting = null }) {
+  const shown = hideUsed ? cards.filter(card => !used.has(card.id)) : cards;
   const [target, setTarget] = useState(null);
   const over = (event, key) => {
     const effect = place && researchDragEffect(event.dataTransfer, event.altKey);
@@ -359,6 +361,7 @@ export function SectionStack({ section, cards, allCards, manuscriptPath, folders
   };
   function cardMenu(event, card) {
     context(event, [
+      ...(showInWriting && used.has(card.id) ? [['Show in Writing', () => showInWriting(card)]] : []),
       ['Open Beside', () => open(card)], ['Insert Passage', () => insert(card)], ['Cite Card', () => cite(card)],
       ...(printSelection ? [printSelection(card)] : []),
       ...(moveTargets.length ? [{ label: 'Move to Section', children: moveTargets.map(target => ({
@@ -426,9 +429,9 @@ export function SectionStack({ section, cards, allCards, manuscriptPath, folders
       </li>)}
     </ul>}
     {!collapsed && (cards.length ? <ul>
-      {cards.map(card => {
+      {shown.map(card => {
         const passage = textFor?.(card.id) ?? card.preview;
-        return <li key={card.id} className={target === card.id ? 'drop-before' : undefined}
+        return <li key={card.id} className={target === card.id ? 'drop-before' : undefined} data-used={used.has(card.id) || undefined}
           onDragOver={event => over(event, card.id)} onDrop={event => drop(event, card.id)}>
           <button type="button" className="chrome-stack-card" title={card.id} draggable="true" aria-pressed={isChosen(card)}
             aria-description="Double-click or press Enter to open the card"
@@ -443,7 +446,8 @@ export function SectionStack({ section, cards, allCards, manuscriptPath, folders
             onDragStart={event => writeCardDrag(event.dataTransfer, [card.id], allCards, section.key, manuscriptPath)}>
             {showColors && card.color && <span className="card-label-mark" data-color={card.color} role="img" aria-label={`Colour label: ${card.color}`} />}
             <span className="chrome-stack-card-content">
-              <span className="chrome-stack-card-title">{card.title}</span>
+              <span className="chrome-stack-card-title">{card.title}{used.has(card.id) && <span className="chrome-stack-used" role="img"
+                aria-label="In the writing" title="In the writing"><ChromeIcon name="check" size={11} /></span>}</span>
               {passage && <span className="chrome-stack-card-excerpt">{passage}</span>}
             </span>
           </button>
@@ -455,6 +459,8 @@ export function SectionStack({ section, cards, allCards, manuscriptPath, folders
             onClick={() => remove(card)}><ChromeIcon name="close" size={13} /></button>}
         </li>;
       })}
+      {shown.length < cards.length && <li><button type="button" className="chrome-stack-hidden" title="Show the used cards again"
+        onClick={showUsed}>{cards.length - shown.length} in the writing</button></li>}
       {place && <li className={`chrome-stack-end${target === 'end' ? ' drop-before' : ''}`} aria-hidden="true"
         onDragOver={event => over(event, 'end')} onDrop={event => drop(event, null)} />}
     </ul> : <p className={target === 'end' ? 'drop-before' : undefined}

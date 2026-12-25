@@ -2839,7 +2839,7 @@ function Notebauer() {
         localStorage.setItem(`words-today:${key}`, JSON.stringify(tracked.store));
         today = tracked.today;
       }
-      setWritingStats({ counts: sectionWordCounts(text, outline), goals: readGoals(text), today, words });
+      setWritingStats({ counts: sectionWordCounts(text, outline), goals: readGoals(text), today, words, text });
     }, writingStats ? 400 : 0);
     return () => clearTimeout(timer);
   }, [outline, manuscriptOpen, manuscriptPath]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -4628,6 +4628,7 @@ function Notebauer() {
           cardsFor={cardsInStack}
           progressFor={writingStats ? section => ({ words: writingStats.counts.get(section.key) ?? 0, goal: writingStats.goals.sections[section.title] ?? null }) : null}
           setGoalFor={manuscriptPath && !busy ? setSectionGoal : null}
+          writing={writingStats?.text} showInWriting={at => editor.current.revealLine(writingStats.text.slice(0, at).split('\n').length)}
           folded={foldedStacks} setFolded={setFoldedStacks} reveal={stackReveal}
           foldersFor={key => researchBoard?.piles.find(pile => pile.id === stacks.piles[key])?.folders ?? []}
           groupsFor={key => researchBoard?.piles.find(pile => pile.id === stacks.piles[key])?.boardGroups ?? []}

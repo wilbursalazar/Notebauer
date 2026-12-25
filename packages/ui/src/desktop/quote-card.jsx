@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 import { displayCardTitle } from './app-layout.js';
-import { alreadyQuoted, excerpt } from './quote-card.js';
+import { excerpt, passagesIn } from './quote-card.js';
 
 /** Quote a Card (⇧⌘K while writing an exposition): any words of a card find it, its passage shows, and Return
  * puts it in at the cursor with its footnote. Before a word is typed it offers cards that fit the sentence. */
@@ -16,11 +16,12 @@ export default function QuoteCard({ cards, near, writing, choose, close }) {
   const [error, setError] = useState('');
   const text = query.trim();
   const ready = result.query === text;
+  const place = useMemo(() => passagesIn(writing), [writing]);
   // The last results stay up while the next are found, so the list doesn't blink with every letter.
   const visible = useMemo(() => result.cards.filter(item => cards.has(item.id)).slice(0, 24).map(item => ({
-    entry: cards.get(item.id), pieces: excerpt(item.text, result.query ?? ''), used: alreadyQuoted(item.text, writing) }))
+    entry: cards.get(item.id), pieces: excerpt(item.text, result.query ?? ''), used: place(item.text) >= 0 }))
     // Offered before a word is typed, cards already quoted come last; a search keeps its own order.
-    .sort((a, b) => (result.query ? 0 : a.used - b.used)), [result, cards, writing]);
+    .sort((a, b) => (result.query ? 0 : a.used - b.used)), [result, cards, place]);
 
   useLayoutEffect(() => { dialog.current.showModal(); input.current.focus(); }, []);
   useEffect(() => {

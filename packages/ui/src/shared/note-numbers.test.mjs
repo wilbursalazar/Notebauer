@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { noteDefinition, noteNumbers } from './note-numbers.mjs';
+import { noteDefinition, noteNumbers, notesStart, tidyNotes } from './note-numbers.mjs';
 
 const numbers = text => Object.fromEntries(noteNumbers(text.split('\n')));
 
@@ -17,4 +17,18 @@ test('code does not count as a citation', () => {
 test('a note’s own line', () => {
   assert.deepEqual(noteDefinition('[^cite-1]: Bacon'), { label: 'cite-1', length: 11 });
   assert.equal(noteDefinition('See [^1]: x'), null);
+});
+
+test('end notes follow the order they are cited, and a removed passage takes its note along', () => {
+  const tidy = (text, removed) => { const edit = tidyNotes(text, new Set(removed)); return edit ? text.slice(0, edit.from) + edit.insert + text.slice(edit.to) : text; };
+  const text = 'B[^2]\n\nA[^1]\n\n[^1]: One\n    more\n[^2]: Two\n[^3]: Three\n';
+  assert.equal(tidy(text), 'B[^2]\n\nA[^1]\n\n[^2]: Two\n[^1]: One\n    more\n[^3]: Three\n');
+  assert.equal(tidy(text, ['3']), 'B[^2]\n\nA[^1]\n\n[^2]: Two\n[^1]: One\n    more\n');
+  assert.equal(tidy(text, ['2']), tidy(text), 'still cited, so it stays');
+  assert.equal(tidy('Gone.\n\n[^1]: One\n', ['1']), 'Gone.\n');
+  assert.equal(tidyNotes('A[^1]\n\n[^1]: One\n\nMore writing.\n'), null, 'notes in the middle are left alone');
+  assert.equal(tidyNotes('A[^1]\n\n[^1]: One'), null);
+  assert.equal(notesStart('No notes'), -1);
+  assert.equal(notesStart('\n\n'), -1);
+  assert.equal(notesStart('\n[^1]: One'), 1);
 });

@@ -135,6 +135,10 @@ test('moving a section carries its subsections, never into itself', () => {
   assert.equal(moveSection(text, 'Two', 'One'), '# Two\nc\n# One\na\n## One.1\nb\n');
   assert.equal(moveSection(text, 'One', null), '# Two\nc\n# One\na\n## One.1\nb\n');
   assert.equal(moveSection(text, 'One', 'One.1'), null);
+  const noted = '# T\n\n## A\n\na[^1]\n\n## B\n\nb[^2]\n\n[^1]: One\n[^2]: Two\n';
+  const swapped = '# T\n\n## B\n\nb[^2]\n\n## A\n\na[^1]\n\n[^2]: Two\n[^1]: One\n';
+  assert.equal(moveSection(noted, 'B', 'A'), swapped, 'the last section leaves the notes at the end');
+  assert.equal(moveSection(noted, 'A', null), swapped, 'the end is above the notes');
   assert.equal(moveSection(text, 'Two', 'Missing'), null);
 });
 

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   addHabit, addTableColumn, addTableRow, alignTableColumn, blockAt, parseTable, removeTableColumn, removeTableRow, setTableCell, tableMarkdown, blockTemplate, deleteBlock, duplicateBlock, habitFromMarkdown, habitMarkdown, habitTypst,
-  insertBlock, moveBlock, parseBlocks, parseHabitTable, removeHabit, renameHabit, subtreeEnd, todoFromMarkdown,
+  insertBlock, moveBlock, moveSelection, parseBlocks, parseHabitTable, removeHabit, renameHabit, subtreeEnd, todoFromMarkdown,
   todoMarkdown, todoPrintMarkdown, TODO_MARKER, toggleHabit, toggleTodo, turnInto,
 } from './blocks.ts';
 
@@ -236,4 +236,24 @@ test('table lists, escaped bars and explicit line breaks survive edits without p
   assert.deepEqual(parseTable(markdown), grid);
   assert.deepEqual(parseTable('| Title |\n| --- |\n| One<br />Two<br/>Three\\<br> |')?.rows, [['One\nTwo\nThree\\<br>']]);
   assert.equal(parseTable('| Name |\n| --- |\n| one | surplus |'), null);
+});
+
+test('⌥↑ and ⌥↓ move whole passages, keep the selection, and stop at the title and the notes', () => {
+  const text = '# T\n\nA one\nA two\n\n> B[^1]\n\nC\n\n- x\n- y\n\n[^1]: Note\n';
+  const at = (piece: string) => text.indexOf(piece);
+  const up = moveSelection(text, at('B['), at('B['), true)!;
+  assert.equal(up.text, '# T\n\n> B[^1]\n\nA one\nA two\n\nC\n\n- x\n- y\n\n[^1]: Note\n');
+  assert.equal(up.text.slice(up.anchor, up.anchor + 2), 'B[');
+  assert.equal(moveSelection(up.text, up.anchor, up.head, false)!.text, text, 'and back');
+  assert.equal(moveSelection(up.text, up.anchor, up.head, true)!.text, up.text, 'not above the title');
+  const both = moveSelection(text, at('two'), at('B['), false)!;
+  assert.equal(both.text, '# T\n\nC\n\nA one\nA two\n\n> B[^1]\n\n- x\n- y\n\n[^1]: Note\n');
+  assert.equal(both.text.slice(both.anchor, both.head), 'two\n\n> ');
+  const last = moveSelection(text, at('C\n'), at('C\n'), false)!;
+  assert.equal(last.text, '# T\n\nA one\nA two\n\n> B[^1]\n\n- x\n- y\n\nC\n\n[^1]: Note\n', 'past a list whole, above the notes');
+  assert.equal(moveSelection(last.text, last.anchor, last.head, false)!.text, last.text);
+  assert.equal(moveSelection(text, at('- x'), at('- x'), true), null, 'a list moves by its lines');
+  assert.equal(moveSelection(text, at('Note'), at('Note'), true), null);
+  assert.equal(moveSelection('P\n> Q\n\nR', 8, 8, true)!.text, 'P\n\nR\n\n> Q', 'blocks that touched do not run together');
+  assert.equal(moveBlock(text, 1, 99).text, '# T\n\n> B[^1]\n\nC\n\n- x\n- y\n\nA one\nA two\n\n[^1]: Note\n', 'the end is above the notes');
 });
