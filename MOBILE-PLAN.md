@@ -139,7 +139,7 @@ Missing, most used first:
       simulators: hold, stretch, note, card with and without a citation, a figure.
       - Not tested: a real device, Pencil, a long or scanned PDF, dark mode by hand, Flashcard and Cloze from the new bar, a Zotero PDF.
       - Known: a figure card shows its picture in the preview but as link text in the card, because a footnote mark follows it (shared with the Mac).
-- [x] Books (24 Dec, not installed yet): EPUBs open on iPhone and iPad, with Contents, text size and font, and Highlights; a held passage
+- [x] Books (build 22): EPUBs open on iPhone and iPad, with Contents, text size and font, and Highlights; a held passage
       gets the same bar as in a PDF. Chapters are served from the file by `BookServer.swift` as the Mac's `serveBook` does. Library ▸
       Books and PDFs lists both and has Add from Files…, which copies into Attachments. On iPad a book or PDF now opens beside the
       document being written (before, nothing appeared while an exposition was open), and a card made from it leaves the writing in place.
