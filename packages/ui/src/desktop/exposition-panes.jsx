@@ -1,4 +1,4 @@
-import { passagesIn } from './quote-card.js';
+import { usedCards } from './quote-card.js';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 import { ChromeIcon, ChromeMenu, SECTION_TYPE, SectionStack } from './app-layout.jsx';
@@ -323,10 +323,7 @@ export function ManuscriptResearch({ cardText = 'full', sections, active, allCar
   const textFor = passages?.vaultKey === vaultKey && passages?.vaultSession === vaultSession
     ? id => passages.text.get(id) : undefined;
   // Which of the cards are already in the writing, and where: what is left stands out.
-  const used = useMemo(() => {
-    const place = passagesIn(writing);
-    return new Map([...passages?.raw ?? []].map(([id, raw]) => [id, place(raw)]).filter(([, at]) => at >= 0));
-  }, [passages, writing]);
+  const used = useMemo(() => usedCards([...passages?.raw ?? []], writing), [passages, writing]);
   const [hideUsed, setHideUsed] = useState(() => localStorage.getItem('research-hide-used') === 'true');
   const toggleUsed = () => { localStorage.setItem('research-hide-used', String(!hideUsed)); setHideUsed(!hideUsed); };
   const allFolded = sections.length > 0 && sections.every(section => folded.has(section.key));

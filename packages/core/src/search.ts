@@ -276,7 +276,7 @@ export class SearchIndex {
   fitting(text: string, limit = 12): string[] {
     const words = [...new Set(folded(text).split(/[^\p{L}\p{N}]+/u).filter(word => word.length > 3 && !COMMON.has(word))
       .map(word => word.replace(/(?<=.{4})(?:ing|ed|es|s)$/u, '')))].slice(-24);
-    const cards = [...this.entries].filter(([, entry]) => entry.queryable && !entry.manuscript && !entry.flashcard);
+    const cards = [...this.entries].filter(([, entry]) => entry.queryable && !entry.manuscript && !entry.flashcard && !entry.indexSubject);
     const scores = new Map<string, { score: number; hits: number; rare: boolean }>();
     for (const word of words) {
       const starts = new RegExp(`(?<![\\p{L}\\p{N}])${word}`, 'u');

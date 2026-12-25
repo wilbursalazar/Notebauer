@@ -1,5 +1,6 @@
 // What Quote a Card shows of a card: the part of its passage that holds the words looked for.
 import { researchCardText } from './manuscript-insertion.js';
+import { cardMarkdown, researchCitations } from './zotero-citations.js';
 
 // Same length as the text, so a place found in one is the same place in the other.
 const plain = text => text.replace(/[^\x00-\x7f]/g, char => {
@@ -42,16 +43,20 @@ export function excerpt(raw, query = '', size = 190) {
 
 // Words in a row that make a passage recognizable, wherever it was moved and whatever was trimmed around it.
 const RUN = 7;
+const NOTE_LINES = /^\[\^[^\]\s]+\]:.*(?:\n(?: {4}|\t).*)*/gm;
+const blank = text => ' '.repeat(text.length);
 const wordsOf = text => [...text.toLowerCase().matchAll(/[\p{L}\p{N}]+(?:['’]\p{L}+)*/gu)];
 const runs = (words, size, each) => { for (let at = 0; at + size <= words.length; at++) each(words.slice(at, at + size).map(word => word[0]).join(' '), words[at].index); };
 
 /** Finds cards' passages in a piece of writing: ask it for a card and it says where the passage starts, or -1. */
 export function passagesIn(writing) {
-  const words = wordsOf(writing.replace(/\[\^[^\]\s]+\]/g, marker => ' '.repeat(marker.length)));
+  // Not the notes: their sources are shared by every card from the same book.
+  const words = wordsOf(writing.replace(NOTE_LINES, blank).replace(/\[\^[^\]\s]+\]/g, blank));
   const places = new Map();
   runs(words, RUN, (run, at) => { if (!places.has(run)) places.set(run, at); });
   return raw => {
-    const passage = wordsOf(researchCardText(raw));
+    const { lines, sourceLines } = cardMarkdown(raw);
+    const passage = wordsOf(researchCardText(lines.filter((_, index) => !sourceLines.has(index)).join('\n')));
     if (passage.length >= RUN) {
       let found = -1;
       runs(passage, RUN, run => { if (found < 0) found = places.get(run) ?? -1; });
@@ -63,6 +68,28 @@ export function passagesIn(writing) {
     runs(words, passage.length, (run, at) => { if (found < 0 && run === short) found = at; });
     return found;
   };
+}
+
+const citation = text => text.replace(/[*_]/g, '').replace(/\s+/g, ' ').trim().replace(/\.$/, '');
+
+/**
+ * Which of these cards ([id, raw] pairs) the writing uses, and where: their passage is in it, or a note cites the
+ * very place only that card is from. Two cards from one page are not told apart by a note, so neither counts.
+ */
+export function usedCards(cards, writing) {
+  const place = passagesIn(writing);
+  const notes = new Map();
+  for (const [, label, body] of writing.matchAll(/^\[\^([^\]\s]+)\]:[ \t]*(.*)$/gm)) {
+    const at = writing.indexOf(`[^${label}]`);
+    if (at >= 0 && writing[at + label.length + 3] !== ':' && !notes.has(citation(body))) notes.set(citation(body), at);
+  }
+  const cited = cards.map(([, raw]) => citation(researchCitations(raw)[0]?.text ?? ''));
+  const shared = new Map();
+  for (const text of cited) shared.set(text, (shared.get(text) ?? 0) + 1);
+  return new Map(cards.map(([id, raw], index) => {
+    const at = place(raw);
+    return [id, at >= 0 ? at : shared.get(cited[index]) === 1 ? notes.get(cited[index]) ?? -1 : -1];
+  }).filter(([, at]) => at >= 0));
 }
 
 /** The writing just before the cursor, which says what card would fit: this paragraph, or the one before a new one. */
