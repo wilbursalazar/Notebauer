@@ -348,3 +348,25 @@ html:not(.nb-cursor) .m-app .cm-tooltip:has(.nb-format-tooltip), html:not(.nb-cu
 .m-app .flash-stage img { max-height: 46vh; }
 .m-app .flash-cover-size { width: 22px; height: 22px; right: -11px; bottom: -11px; }
 .m-compact .flash-box.picture { max-height: calc(92% - var(--nb-keyboard, 0px)); }
+
+/* Quote a Card, and what Research shows as already used. */
+.m-quote-cards li { display: flex; align-items: center; }
+.m-quote-cards .m-quote-card { flex: 1; min-width: 0; display: block; padding-block: 10px; text-align: left; }
+.m-quote-cards .m-text-button { flex: none; width: auto; min-width: 56px; min-height: 44px; padding: 0 14px; color: var(--m-accent); font-size: 15px; }
+.m-quote-title { display: block; font-weight: 600; }
+.m-quote-title em { margin-left: 8px; font-style: normal; font-weight: 400; font-size: 13px; color: var(--m-secondary); }
+.m-quote-card small { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin-top: 3px; font-size: 14px; line-height: 1.4; color: var(--m-secondary); }
+.m-quote-card mark { background: none; color: var(--m-text); font-weight: 600; }
+.m-research-bar { display: flex; align-items: center; justify-content: space-between; }
+.m-research-bar .m-text-button { min-height: 36px; font-size: 14px; }
+.m-research .m-research-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.m-research-title svg { flex: none; }
+.m-research-card[data-used]:not([data-open]) { opacity: .55; }
+.m-research-actions { flex-wrap: wrap; gap: 5px; }
+.m-research-actions button { padding: 0 8px; }
+.m-sheet .m-research { padding: 0 16px 24px; border: 0; background: none; overflow: visible; }
+.m-sheet .m-research-bar { justify-content: flex-end; }
+.m-sheet .m-research-bar h2 { display: none; }
+.m-sheet .m-research .m-research-title, .m-sheet .m-research-add input { min-height: 44px; font-size: 16px; }
+.m-sheet .m-research-actions button { min-height: 44px; padding: 0 10px; font-size: 15px; }
+.m-sheet .m-research-passage { font-size: 15px; }

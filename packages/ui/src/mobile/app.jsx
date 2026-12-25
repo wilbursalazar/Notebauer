@@ -25,7 +25,9 @@ import { imageUrl, mathImage, pickImage } from '../desktop/math-image.js';
 import { Glyph } from '../desktop/icons.jsx';
 import { updateManuscriptResearch } from '../desktop/exposition-panes.jsx';
 import { attachCards, detachCard, manuscriptSections, pileCards } from '../desktop/exposition-stacks.js';
-import { manuscriptInsertion, researchCardText } from '../desktop/manuscript-insertion.js';
+import { insertCitation, manuscriptInsertion, researchCardText } from '../desktop/manuscript-insertion.js';
+import { usedCards, writingNear } from '../desktop/quote-card.js';
+import { autoBibliography } from '../desktop/zotero-citations.js';
 import { matchWikiPdf } from '../desktop/card-links.js';
 import { appearanceOptions, applyAppearance, readThemePacks } from '../desktop/appearance.js';
 import { applySnippets } from '../desktop/snippet-styles.js';
@@ -52,6 +54,9 @@ import { goalEdit } from '../desktop/word-goals.js';
 import { AddonLibrary, ThemeLibrary } from './library-sheets.jsx';
 import { CiteSheet, DeskSheet, ReferenceSheet } from './research-tools.jsx';
 import { refreshReferences } from '../../../workshops/src/writers-workshop.js';
+import { CitationSheet, citationsOf, QuoteSheet } from './quote-sheet.jsx';
+import { bibliographyUpdate } from './bibliography.js';
+import { cardMoved, madeFromPassage, nameFromThought, placeForThought } from './thoughts.js';
 import { readerTouch } from './reader-touch.jsx';
 import { history } from './history.js';
 import { bookFor, cardTemplates, chooseSource, sourceCards, templatedDraft } from './new-cards.js';
@@ -442,6 +447,9 @@ export default function MobileApp() {
     } catch (error) { setStatus(String(error.message ?? error)); }
   }
 
+  // As on the Mac: from a source's card, a numbered Zettel that links back to it.
+  const newIdea = card => newCard('zettel', null, { key: 'linked-idea', markdown: `# Idea\n\n\n\n## Related cards\n\n- ${cardLink(card.id, library.cards)} — develops this card.\n` });
+
   async function trash(card) {
     setMenu(null);
     try {
@@ -494,6 +502,7 @@ export default function MobileApp() {
   // A card made from a highlight: listed at once, and opened when asked (the desktop's showReaderCard).
   // On iPhone a card just made stays in the list (the Reader keeps the screen); Open Card opens it.
   function showReaderCard(entry, show, { made = false } = {}) {
+    if (made) madeFromPassage(entry);
     setLibrary(state => state && ({ ...state, cards: [...state.cards.filter(item => item.id !== entry.id), entry] }));
     if (show && !(made && layout === 'compact')) {
       setReaderExpanded(false);
@@ -671,7 +680,7 @@ export default function MobileApp() {
     </div>
   </section>;
 
-  const cardTools = { addToIndex: setFiling, sameBook, relocate, trash, copyDeepLink, openLinked: id => openCard(id), showMenu: (at, items) => setActions({ at, items }) };
+  const cardTools = { addToIndex: setFiling, newIdea, sameBook, relocate, trash, copyDeepLink, openLinked: id => openCard(id), showMenu: (at, items) => setActions({ at, items }) };
   const detail = open
     ? <div className="m-column m-detail">
       <CardDetail key={open.serial} entry={open} library={library} saved={cardSaved} width={layout === 'regular' ? (cardOnly ? width : width - padSide) / (beside ? 2 : 1) : width} compact={layout === 'compact'}
@@ -886,7 +895,7 @@ function webLink(target, setStatus) {
   target.replaceSelection(`[${(label || url.hostname).replace(/[\[\]]/g, '\\$&')}](<${url.href}>)`);
 }
 
-function KeyboardBar({ editor, host, passage = null, picture = null }) {
+function KeyboardBar({ editor, host, passage = null, picture = null, quoteCard = null }) {
   const [shown, setShown] = useState(false);
   const [chosen, setChosen] = useState(false);
   const [place, setPlace] = useState({ bottom: 0, keyboard: false, left: 0 });
@@ -965,6 +974,8 @@ function KeyboardBar({ editor, host, passage = null, picture = null }) {
       {chosen && passage && [['Flashcard', 'flashcards', () => passage.flashcard('basic')], ['Cloze', null, () => passage.flashcard('cloze')], ['Card', 'compose', passage.card]]
         .map(([label, glyph, run]) => <button key={label} type="button" className="m-key m-key-passage" tabIndex={-1} onPointerDown={keep} onMouseDown={keep}
           onClick={run} aria-label={label === 'Card' ? 'New Card from Selection' : label}>{glyph ? <Glyph name={glyph} size={17} /> : <span aria-hidden="true">[…]</span>}{label}</button>)}
+      {!chosen && quoteCard && <button type="button" className="m-key m-key-passage" tabIndex={-1} onPointerDown={keep} onMouseDown={keep}
+        onClick={quoteCard} aria-label="Quote a Card"><Glyph name="cards" size={17} />Card</button>}
       {KEYBOARD_TOOLS.map(([name, label, title]) => <React.Fragment key={name}><button type="button" className={`m-key m-key-${name}`} aria-label={title} title={title}
         tabIndex={-1} onPointerDown={keep} onMouseDown={keep} onClick={() => tool(name)}>{keyFace(label)}</button>
         {name === 'highlight' && picture && <button type="button" className="m-key m-key-picture" aria-label="Picture" title="Picture" tabIndex={-1} onPointerDown={keep} onMouseDown={keep}
@@ -1009,14 +1020,39 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
   const stats = useWritingStats(library?.key, state.current.id, outlineText);
   const [sheet, setSheet] = useState(null); // 'goals', 'compile', 'desk' or 'reference'
   const [citing, setCiting] = useState(null); // { from, to, text, source? }
+  const [quoting, setQuoting] = useState(null); // Quote a Card: { writing, near }
+  const [several, setSeveral] = useState(null); // a card with several sources, being cited: { title, sources }
+  const quoteCard = () => { const writing = getText(); setQuoting({ writing, near: writingNear(writing, editor.current.selectionRange().from) }); };
+  const openQuote = useRef(quoteCard);
+  openQuote.current = quoteCard;
+  // The sheet closes first, so the caret is back in the writing when the words go in.
+  const write = edit => requestAnimationFrame(() => { if (editor.current?.editAtCursor(edit)) haptics.done(); else setStatus('Nothing to insert from this card.'); });
+  const closeSheets = () => { setQuoting(null); setSeveral(null); if (sheet === 'research') setSheet(null); };
+  const insertCard = card => { closeSheets(); write((value, at) => manuscriptInsertion(card.raw, value, at)); };
+  const citeText = source => { closeSheets(); write((value, at) => insertCitation(value, at, source)); };
+  const citeCard = card => {
+    const sources = citationsOf(card.raw, card.id, library.cards);
+    if (sources.length === 1) citeText(sources[0]);
+    else { closeSheets(); setSeveral({ title: card.title, sources }); }
+  };
+  const showInWriting = at => { closeSheets(); requestAnimationFrame(() => editor.current?.revealLine(getText().slice(0, at).split('\n').length)); };
+  function updateBibliography() {
+    const value = getText(), edit = bibliographyUpdate(value);
+    if (edit) editor.current.changeMetadata(edit);
+    setStatus(edit ? 'Updated the bibliography.' : value.includes('<!-- notebauer-zotero-bibliography -->') ? 'The bibliography is up to date.'
+      : 'No sources cited yet. Quote or cite a card, and its source goes in the bibliography.');
+  }
   const latestLibrary = useRef(library);
   latestLibrary.current = library;
   const citeAtCaret = source => { const { to } = editor.current.selectionRange(); setCiting({ from: to, to, text: getText(), source }); };
-  // Cross-references keep the numbers of what they name.
+  // Cross-references keep the numbers of what they name, and the bibliography its sources.
   useEffect(() => {
-    if (!outlineText?.includes('<!--nb-ref:') || outlineText !== getText()) return;
-    const changes = refreshReferences(outlineText);
-    if (changes.length) editor.current?.updateGenerated(changes);
+    if (!outlineText || outlineText !== getText()) return;
+    const changes = outlineText.includes('<!--nb-ref:') ? refreshReferences(outlineText) : [];
+    if (changes.length) { editor.current?.updateGenerated(changes); return; }
+    // Once made, the bibliography keeps itself current; one edited by hand is left alone.
+    const edit = autoBibliography(outlineText) && bibliographyUpdate(outlineText);
+    if (edit) editor.current?.updateGenerated([edit]);
   }, [outlineText]);
   const [menu, setMenu] = useState(null);
   const [past, setPast] = useState(false);
@@ -1097,6 +1133,7 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
       loadImage: location => imageUrl(state.current.id, location),
       pickImage: () => (state.current.id ? pickImage(state.current.id, setStatus) : (setStatus('Give this a title first, then add the picture.'), Promise.resolve(null))),
       candidates: () => linkCandidates(library),
+      quoteCard: { available: () => Boolean(latestLibrary.current) && !document.querySelector('.m-sheet'), open: () => openQuote.current() },
       researchTools: () => ({ items: sourceCards(latestLibrary.current?.cards ?? []), choose: (source, from, to) => setCiting({ source, from, to, text: getText() }) }),
     });
     editor.current = view;
@@ -1192,7 +1229,10 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
     {find && <FindBar editor={editor} find={find} close={() => setFind(null)} />}
     {menu && <ActionMenu at={menu} close={() => setMenu(null)} items={[
       ['Find and Replace…', () => setFind({ replace: true })],
+      ...(roomy ? [] : [['Research', () => { setOutlineText(getText()); setSheet('research'); }]]),
+      ['Quote a Card…', () => quoteCard()],
       ['Cite Source…', () => citeAtCaret()],
+      ['Update Bibliography', () => updateBibliography()],
       ['Cross-reference…', () => setSheet('reference')],
       ['Research Desk', () => setSheet('desk')],
       ['Writing Goals…', () => setSheet('goals')],
@@ -1206,6 +1246,10 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
       if (after !== before) editor.current?.changeMetadata(goalEdit(before, after));
     }} />}
     {citing && <CiteSheet library={library} editor={editor.current} at={citing} source={citing.source} close={() => setCiting(null)} />}
+    {quoting && <QuoteSheet cards={library.cards} near={quoting.near} writing={quoting.writing} insert={insertCard} cite={citeCard} close={() => { setQuoting(null); requestAnimationFrame(() => editor.current?.focus()); }} />}
+    {several && <CitationSheet title={several.title} sources={several.sources} choose={citeText} close={() => setSeveral(null)} />}
+    {sheet === 'research' && <Sheet title="Research" close={() => setSheet(null)}>
+      <ManuscriptResearchPane library={library} manuscriptId={state.current.id} title={title} text={outlineText ?? ''} {...{ insertCard, citeCard, showInWriting, setStatus }} /></Sheet>}
     {sheet === 'reference' && <ReferenceSheet editor={editor.current} close={() => setSheet(null)} />}
     {sheet === 'desk' && <DeskSheet library={library} id={state.current.id} book={book} text={getText} close={() => setSheet(null)} citeSource={source => { setSheet(null); citeAtCaret(source); }}
       open={id => { setSheet(null); void save(); openChapter?.(id); }}
@@ -1215,9 +1259,9 @@ function ManuscriptDetail({ entry, compact, back, setStatus, opened, openChapter
       restore={body => restoreText({ body, vault: library.key, state, editor, save, setStatus })} />}
     <div className="m-card-body m-manuscript-body">
       <div className="m-editor side-card-body" ref={host} />
-      <KeyboardBar editor={editor} host={host} picture={picture.choose} passage={passageTools({ editor, state, title, library, save, setStatus })} />
+      <KeyboardBar editor={editor} host={host} picture={picture.choose} quoteCard={library ? quoteCard : null} passage={passageTools({ editor, state, title, library, save, setStatus })} />
       {researchShown && library && state.current.id && <ManuscriptResearchPane library={library} manuscriptId={state.current.id} title={title}
-        text={outlineText ?? ''} editor={editor} setStatus={setStatus} />}
+        text={outlineText ?? ''} {...{ insertCard, citeCard, showInWriting, setStatus }} />}
     </div>
     <footer className="m-manuscript-footer">
       {problem && <span className="m-problem">{problem}</span>}
@@ -1494,16 +1538,18 @@ function savedFontSize() {
  * after the last change against the text it was opened with, so an edit made meanwhile on the Mac
  * is never overwritten (Swift's guarded update). */
 /**
- * The Mac's Research pane on iPad: one group per chapter and section, each listing the cards collected for it
- * (references: the card files stay where they are). Tap a card to read its passage; Insert puts it at the caret
- * with its notes; + adds cards; Remove takes a card off the section (the card itself is untouched).
+ * The Mac's Research pane, beside the writing on iPad and a sheet over it on iPhone: one group per chapter and section, each
+ * listing the cards collected for it (references: the card files stay where they are). Tap a card to read its passage; Insert
+ * puts it at the caret with its notes, Cite its footnote alone. Cards already in the writing are faint, with a check.
  */
-function ManuscriptResearchPane({ library, manuscriptId, title, text, editor, setStatus }) {
+function ManuscriptResearchPane({ library, manuscriptId, title, text, insertCard, citeCard, showInWriting, setStatus }) {
   const [stacks, setStacks] = useState(null);
   const [expanded, setExpanded] = useState(null);
-  const [passages, setPassages] = useState({});
+  const [passages, setPassages] = useState(() => new Map());
   const [adding, setAdding] = useState(null);
   const [query, setQuery] = useState('');
+  const [matches, setMatches] = useState([]);
+  const [hideUsed, setHideUsed] = useState(() => localStorage.getItem('research-hide-used') === 'true');
   const sections = useMemo(() => manuscriptSections(text), [text]);
   const cards = useMemo(() => library.cards.filter(card => !card.manuscript), [library.cards]);
   const serial = useRef(0);
@@ -1517,19 +1563,28 @@ function ManuscriptResearchPane({ library, manuscriptId, title, text, editor, se
   }
   useEffect(() => { if (text) void refresh(); }, [text, manuscriptId, library.key]); // eslint-disable-line react-hooks/exhaustive-deps
   const groups = sections.map(section => ({ section, cards: stacks ? pileCards(stacks.boards, stacks.boardId, stacks.piles[section.key], cards) : [] }));
-  async function passage(card) {
-    if (passages[card.id] != null) return passages[card.id];
-    const raw = await invoke('read_card', { id: card.id });
-    setPassages(previous => ({ ...previous, [card.id]: raw }));
-    return raw;
-  }
-  async function insert(card) {
-    try {
-      const raw = await passage(card);
-      if (!editor.current?.editAtCursor((value, at) => manuscriptInsertion(raw, value, at))) { setStatus('Nothing to insert from this card.'); return; }
-      setStatus(`Inserted “${card.title}”.`);
-    } catch (error) { setStatus(`Couldn't insert: ${error.message ?? error}`); }
-  }
+  const request = JSON.stringify([...new Map(groups.flatMap(group => group.cards).map(card => [card.id, card.modified_at]))]);
+  useEffect(() => {
+    const ids = JSON.parse(request).map(([id]) => id);
+    if (!ids.length) return undefined;
+    let current = true;
+    invoke('read_research_texts', { vaultKey: library.key, ids }).then(texts => { if (current) setPassages(new Map(Object.entries(texts))); },
+      error => { if (current) setStatus(`Couldn't read the research: ${error.message ?? error}`); });
+    return () => { current = false; };
+  }, [request, library.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const used = useMemo(() => usedCards([...passages], text), [passages, text]);
+  const toggleUsed = () => { localStorage.setItem('research-hide-used', String(!hideUsed)); setHideUsed(!hideUsed); };
+  // Finding a card to add works as Go to Card does: the best match first.
+  useEffect(() => {
+    if (!adding) return undefined;
+    const notes = cards.filter(card => !card.flashcard);
+    if (!query.trim()) { setMatches(notes.slice(0, 40)); return undefined; }
+    let current = true;
+    const byId = new Map(notes.map(card => [card.id, card]));
+    const timer = setTimeout(() => invoke('quick_open', { query, cardsOnly: true, limit: 40 })
+      .then(ids => { if (current) setMatches(ids.map(id => byId.get(id)).filter(Boolean)); }, () => {}), 80);
+    return () => { current = false; clearTimeout(timer); };
+  }, [adding, query, cards]);
   const add = (section, card) => {
     setAdding(null); setQuery('');
     void refresh(synced => attachCards(synced.boards, synced.boardId, synced.piles[section.key], [card]).boards);
@@ -1539,28 +1594,29 @@ function ManuscriptResearchPane({ library, manuscriptId, title, text, editor, se
     void refresh(synced => detachCard(synced.boards, synced.boardId, synced.piles[section.key], card));
     setStatus(`Removed “${card.title}” from ${section.title}. The card itself is unchanged.`);
   };
-  const matches = adding ? cards.filter(card => !query.trim() || card.title.toLowerCase().includes(query.trim().toLowerCase())).slice(0, 40) : [];
   return <aside className="m-research" aria-label="Research">
-    <h2 className="m-section">Research</h2>
+    <header className="m-research-bar"><h2 className="m-section">Research</h2>
+      {used.size > 0 && <button className="m-text-button" onClick={toggleUsed}>{hideUsed ? `Show Used (${used.size})` : 'Hide Used'}</button>}</header>
     {!sections.length && <p className="m-secondary m-research-empty">Add a heading to start a section and collect its research.</p>}
     {groups.map(({ section, cards: group }) => <section key={section.key} className="m-research-group">
       <header><span style={{ paddingLeft: Math.max(0, section.level - 1) * 10 }}>{section.title}</span>
         <button className="m-icon" aria-label={`Add Cards to ${section.title}`} onClick={() => { setAdding(adding === section.key ? null : section.key); setQuery(''); }}>+</button></header>
       {adding === section.key && <div className="m-research-add">
-        <input type="search" placeholder="Find a card" value={query} autoFocus onChange={event => setQuery(event.target.value)} />
+        <input type="search" placeholder="Find a card" aria-label="Find a card" value={query} autoFocus onChange={event => setQuery(event.target.value)} />
         <ul>{matches.map(card => <li key={card.id}><button onClick={() => add(section, card)}>{card.title}
           <span className="m-secondary">{card.id.includes('/') ? card.id.slice(0, card.id.lastIndexOf('/')) : ''}</span></button></li>)}</ul>
       </div>}
-      {group.map(card => {
-        const open = expanded === section.key + '\n' + card.id;
-        return <div key={card.id} className="m-research-card" data-open={open || undefined}>
-          <button className="m-research-title" aria-expanded={open} onClick={() => {
-            setExpanded(open ? null : section.key + '\n' + card.id);
-            if (!open) void passage(card).catch(() => {});
-          }}>{card.title}</button>
+      {group.filter(card => !hideUsed || !used.has(card.id)).map(card => {
+        const open = expanded === section.key + '\n' + card.id, raw = passages.get(card.id), at = used.get(card.id);
+        return <div key={card.id} className="m-research-card" data-open={open || undefined} data-used={at !== undefined || undefined}>
+          <button className="m-research-title" aria-expanded={open} aria-label={at !== undefined ? `${card.title}, in the writing` : undefined}
+            onClick={() => setExpanded(open ? null : section.key + '\n' + card.id)}>{card.title}{at !== undefined && <Glyph name="check" size={15} />}</button>
           {open && <>
-            <p className="m-research-passage">{passages[card.id] == null ? 'Loading…' : researchCardText(passages[card.id]) || 'No text.'}</p>
-            <div className="m-research-actions"><button onClick={() => void insert(card)}>Insert</button>
+            <p className="m-research-passage">{raw == null ? 'Loading…' : researchCardText(raw) || 'No text.'}</p>
+            <div className="m-research-actions">
+              {at !== undefined && <button onClick={() => showInWriting(at)}>Show in Writing</button>}
+              <button disabled={raw == null} onClick={() => insertCard({ id: card.id, title: card.title, raw })}>Insert</button>
+              <button disabled={raw == null} onClick={() => citeCard({ id: card.id, title: card.title, raw })}>Cite</button>
               <button onClick={() => remove(section, card)}>Remove</button></div>
           </>}
         </div>;
@@ -1570,7 +1626,7 @@ function ManuscriptResearchPane({ library, manuscriptId, title, text, editor, se
 }
 
 function CardDetail({ entry, library, width, compact, besides, back, close, cardOnly, toggleColumns, setStatus, followLink, opened, newRelated, saved: cardSaved = null,
-  relocate = null, trash = null, copyDeepLink = null, openLinked = null, showMenu = null, sameBook = null, addToIndex = null }) {
+  relocate = null, trash = null, copyDeepLink = null, openLinked = null, showMenu = null, sameBook = null, newIdea = null, addToIndex = null }) {
   const host = useRef(null);
   const editor = useRef(null);
   const state = useRef({ id: entry.id ?? null, raw: null, draft: entry.draft ?? null, timer: null, saving: null, slot: newSlot(), listed: null, blank: entry.draft?.text ?? null });
@@ -1603,6 +1659,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
     clearTimeout(current.timer);
     current.timer = null;
     if (current.saving) return current.saving.then(done => done && save()); // words typed while it was saving
+    if (live.current && current.id) nameFromThought(current.id, editor.current);
     const value = getText();
     if (current.draft ? blankDraft(value) : current.raw === null || sameText(value, current.raw)) { keepUnsaved(current.slot, null); return true; }
     current.saving = (async () => {
@@ -1705,6 +1762,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
       const moved = result.moved.find(item => item.from === current.id);
       if (!moved) return;
       current.id = moved.to;
+      cardMoved(moved.from, moved.to);
       if (described) cardSaved?.({ ...described, id: moved.to }, moved.from);
       setCard({ id: moved.to });
       opened?.(moved.to);
@@ -1745,6 +1803,8 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
         // A preview that was already open (it stays open from card to card) typeset the empty editor before the card
         // arrived; loading isn't an edit, so tell it now.
         schedule.current?.();
+        const thought = entry.id ? placeForThought(entry.id, raw) : null;
+        if (thought != null) requestAnimationFrame(() => view.placeCaret(thought));
         setPortrait(initialPortrait({ raw }, localStorage.getItem('card-orientation') === 'portrait'));
         // A new card: the caret on its title line, after the "# " (the frontmatter stays hidden).
         if (entry.draft) {
@@ -1761,6 +1821,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
       closed();
       stopPictures();
       document.removeEventListener('visibilitychange', hidden);
+      nameFromThought(state.current.id, view, true); // the thought is finished: it names the card
       void save();
       view.destroy();
     };
@@ -1882,6 +1943,7 @@ function CardDetail({ entry, library, width, compact, besides, back, close, card
       ...(card.id && openLinked ? [['Links…', () => setSide('links')]] : []),
       ...(card.id && addToIndex && !listed?.index_subject ? [['Add to Index…', () => addToIndex(entryNow())]] : []),
       ...(card.id && showMenu ? [['Colour Label…', () => showMenu(printMenu, [...(cardColor ? [['No Colour', () => colour(null)]] : []), ...LABEL_COLOURS.map(([value, name]) => [name, () => colour(value)])])]] : []),
+      ...(newIdea && card.id && ['research', 'bibliography'].includes(kind) ? [['New Idea', () => { void save().then(() => newIdea(entryNow())); }]] : []),
       ...(sameBook && ['research', 'bibliography'].includes(kind) ? [['Same Book…', () => { void save(); void sameBook({ id: state.current.id, kind, text: getText() }); }]] : []),
       ...(showMenu && relocate && ['zettel', 'research', 'quick'].includes(kind) ? [['Card Type…', typeMenu]] : []),
       [portrait ? 'Turn to Landscape' : 'Turn to Portrait', () => void turn(!portrait)],

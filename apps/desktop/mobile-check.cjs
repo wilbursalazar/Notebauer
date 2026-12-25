@@ -16,7 +16,7 @@ if (!process.versions.electron) {
   const { spawnSync } = require('node:child_process');
   const profile = mkdtempSync(path.join(tmpdir(), 'notebauer-mobile-check-'));
   try {
-    const child = spawnSync(require('electron'), [__filename, `--user-data-dir=${profile}`], { stdio: 'inherit', env: { ...process.env, NOTEBAUER_UI: path.join(__dirname, '..', '..', 'packages', 'ui', 'dist-mobile') }, timeout: 240000 });
+    const child = spawnSync(require('electron'), [__filename, `--user-data-dir=${profile}`], { stdio: 'inherit', env: { ...process.env, NOTEBAUER_UI: path.join(__dirname, '..', '..', 'packages', 'ui', 'dist-mobile') }, timeout: 300000 });
     if (child.error) throw child.error;
     process.exitCode = child.status ?? 1;
   } finally {
@@ -347,6 +347,20 @@ if (!process.versions.electron) {
       await waitFor(`document.querySelector('.m-app').dataset.screen === 'library'`, 'back from the Reader to the library');
       results.readerBack = true;
       await run(`[...document.querySelectorAll('.m-sidebar button')].find(e => e.textContent.includes('All Cards')).click(); 0`);
+      // The card just made opens where its thought goes, and the thought names it (its passage did until then).
+      try {
+        await waitFor(`Boolean(${row('Phone passage for the reader')})`, 'the passage card in the list');
+        await run(`${row('Phone passage for the reader')}.click(); 0`);
+        await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.includes('Phone passage') && document.activeElement?.className.includes('cm-content')`, 'the caret in the new card');
+        await wait(200);
+        await type('Readers mark what they mean to use.');
+        await wait(200);
+        await run(`document.querySelector('.m-card .m-chevron, .m-card .m-back').click(); 0`);
+        const thought = () => readdirSync(path.join(vault, 'Quick')).map(name => readFileSync(path.join(vault, 'Quick', name), 'utf8')).find(text => text.includes('Readers mark what'));
+        for (let i = 0; i < 60 && !/^# Readers mark/m.test(thought() ?? ''); i++) await wait(100);
+        results.thoughtNames = /^# Readers mark what they mean to use/m.test(thought() ?? '') && /> Phone passage for the reader\.\[\^1\]\n\n(?:## .*\n\n)?Readers mark what they mean to use\.\n/.test(thought());
+        if (!results.thoughtNames) console.log('thought:', JSON.stringify(thought()));
+      } catch (error) { console.log('thought:', error.message, await run(`document.querySelector('.m-app').dataset.screen + document.querySelector('.m-app').innerText.slice(0, 600)`)); results.thoughtNames = false; }
 
       // iPad: one column on the left, the writing in the middle. ‹ Library swaps that column to the Library and back.
       const padLibrary = async () => { if (!(await run(`Boolean(document.querySelector('.m-sidebar'))`))) { await run(`document.querySelector('.m-cards .m-back').click(); 0`); await waitFor(`Boolean(document.querySelector('.m-sidebar'))`, 'the Library in the left column'); } };
@@ -634,6 +648,18 @@ if (!process.versions.electron) {
         await run(`[...document.querySelectorAll('.m-research-actions button')].find(b => b.textContent === 'Insert').click(); 0`);
         await waitFor(`document.querySelector('.m-manuscript .cm-content').textContent.includes('Loci turn places')`, 'the inserted passage');
         const stayed = existsSync(path.join(vault, 'Zettel', '21 Memory palaces.md'));
+        // What is in the writing is marked, can be found there, and can be put out of the way.
+        await waitFor(`document.querySelector('.m-research-card[data-used] .m-research-title')?.getAttribute('aria-label') === 'Memory palaces, in the writing'`, 'the used card marked');
+        await shot('pad-research-used');
+        await run(`[...document.querySelectorAll('.m-research-actions button')].find(b => b.textContent === 'Show in Writing').click(); 0`);
+        await wait(200);
+        const shownThere = await run(`(getSelection().anchorNode?.nodeType === 3 ? getSelection().anchorNode.parentElement : getSelection().anchorNode)?.closest('.cm-line')?.textContent ?? ''`);
+        await run(`document.querySelector('.m-research-bar button').click(); 0`);
+        await waitFor(`!document.querySelector('.m-research-card') && document.querySelector('.m-research-bar button').textContent === 'Show Used (1)'`, 'the used card hidden');
+        await run(`document.querySelector('.m-research-bar button').click(); 0`);
+        await waitFor(`Boolean(document.querySelector('.m-research-card'))`, 'the used card back');
+        results.padResearchUsed = shownThere.includes('Loci turn places');
+        if (!results.padResearchUsed) console.log('used:', shownThere);
         results.padResearch = pinned && stayed;
         if (!results.padResearch) console.log('pad research:', { pinned, stayed });
         await run(`document.execCommand('undo'); 0`);
@@ -796,6 +822,66 @@ if (!process.versions.electron) {
         await changed(['Bibliography/Augustine Confessions.md']);
         if (!results.workshops) console.log('workshops:', JSON.stringify({ cited, referred, chapters, source }));
       } catch (error) { console.log('workshops:', error.message, await run(`JSON.stringify({ focus: document.hasFocus(), active: document.activeElement?.className, tips: [...document.querySelectorAll('.cm-tooltip')].map(e => e.outerHTML.slice(0, 300)) })`)); results.workshops = false; }
+      // Quote a Card, from the bar over the keyboard: a slip is forgiven, the passage goes in with its footnote, Cite puts the footnote alone.
+      // Then the bibliography, made once and kept current; and on iPhone, Research as a sheet.
+      try {
+        const openingFile = path.join(vault, 'Manuscripts', 'Thesis', 'Opening.md');
+        const text = () => readFileSync(openingFile, 'utf8');
+        const card = path.join(vault, 'Research', 'Yates on places.md'), other = path.join(vault, 'Research', 'Carruthers on craft.md');
+        writeFileSync(card, '---\nkind: research\n---\n# Yates on places\n\n> The orator walks through his building and finds each image where he left it.[^1]\n\n[^1]: Yates, *The Art of Memory*, 18.\n');
+        writeFileSync(other, '---\nkind: research\n---\n# Carruthers on craft\n\n> Memory was a craft of making new thoughts, not of storing old ones.[^1]\n\n[^1]: Carruthers, *The Book of Memory*, 5.\n');
+        const paths = ['Research/Yates on places.md', 'Research/Carruthers on craft.md'];
+        const changed = async () => { for (const name of paths) changedOutside(name); await wait(800); };
+        await changed();
+        const until = async done => { for (let i = 0; i < 60 && !done(text()); i++) await wait(100); return text(); };
+        const caretAtMemory = () => run(`(() => { const line = [...document.querySelectorAll('.m-manuscript .cm-line')].find(l => l.textContent.includes(' memory')); line.closest('.cm-content').focus();
+          const r = document.createRange(); r.selectNodeContents(line); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); })(); 0`);
+        const sheetFor = async query => {
+          await caretAtMemory();
+          await waitFor(`Boolean(document.querySelector('.m-keybar [aria-label="Quote a Card"]'))`, 'Quote a Card over the keyboard');
+          await run(`document.querySelector('.m-keybar [aria-label="Quote a Card"]').click(); 0`);
+          await waitFor(`Boolean(document.querySelector('.m-sheet input[aria-label="Quote a Card"]'))`, 'the Quote a Card sheet');
+          await setInput('.m-sheet input[aria-label="Quote a Card"]', query);
+        };
+        await sheetFor('orator bulding');
+        await waitFor(`document.querySelectorAll('.m-quote-card').length === 1 && document.querySelector('.m-quote-card').textContent.includes('Yates on places')`, 'the card found in spite of the slip');
+        await shot('pad-quote');
+        const hit = await run(`[...document.querySelectorAll('.m-quote-card mark')].map(e => e.textContent).join()`);
+        await run(`document.querySelector('.m-quote-card').click(); 0`);
+        const quoted = await until(t => /\]: Yates/.test(t));
+        await wait(300);
+        const more = async label => { await run(`document.querySelector('.m-manuscript [aria-label="More"]').click(); 0`); await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === ${JSON.stringify(label)}).click(); 0`); };
+        await more('Update Bibliography');
+        const listed = await until(t => t.includes('# Bibliography'));
+        await sheetFor('storing craft');
+        await waitFor(`document.querySelector('.m-quote-card')?.textContent.includes('Carruthers')`, 'the second card');
+        await run(`document.querySelector('[aria-label="Cite Carruthers on craft"]').click(); 0`);
+        const kept = await until(t => /Carruthers, \*The Book of Memory\*\.\n/.test(t));
+        const block = t => /<!-- notebauer-zotero-bibliography -->[\s\S]*?<!-- \/notebauer-zotero-bibliography -->/.exec(t)?.[0] ?? '';
+        results.quoteCard = hit === 'building,orator' || /orator/.test(hit) && /building/.test(hit);
+        results.quoteCard = results.quoteCard && /> The orator walks through his building[^\n]*\[\^\d+\]/.test(quoted) && !/craft of making/.test(kept) && /Carruthers, \*The Book of Memory\*, 5\./.test(kept);
+        results.bibliography = /Yates, \*The Art of Memory\*\./.test(block(listed)) && /Carruthers/.test(block(kept)) && block(kept).indexOf('Carruthers') < block(kept).indexOf('Yates');
+        window.setContentSize(390, 844);
+        await waitFor(`document.querySelector('.m-app').classList.contains('m-compact') && Boolean(document.querySelector('.m-manuscript [aria-label="More"]'))`, 'the chapter on iPhone');
+        await wait(400);
+        await more('Research');
+        await waitFor(`Boolean(document.querySelector('.m-sheet .m-research [aria-label^="Add Cards to"]'))`, 'Research on iPhone');
+        await run(`document.querySelector('.m-sheet .m-research [aria-label^="Add Cards to"]').click(); 0`);
+        await waitFor(`Boolean(document.querySelector('.m-sheet .m-research-add input'))`, 'the card picker on iPhone');
+        await setInput('.m-sheet .m-research-add input', 'orator');
+        await waitFor(`document.querySelectorAll('.m-sheet .m-research-add li').length === 1`, 'the card found by its words');
+        await run(`document.querySelector('.m-sheet .m-research-add li button').click(); 0`);
+        await waitFor(`Boolean(document.querySelector('.m-sheet .m-research-card[data-used]'))`, 'the card added, and marked as used');
+        await run(`document.querySelector('.m-sheet .m-research-title').click(); 0`);
+        await shot('phone-research');
+        results.phoneResearch = true;
+        await run(`[...document.querySelectorAll('.m-sheet-bar button')].at(-1).click(); 0`);
+        window.setContentSize(1024, 768);
+        await waitFor(`!document.querySelector('.m-app').classList.contains('m-compact') && Boolean(document.querySelector('.m-manuscript'))`, 'back to iPad');
+        rmSync(card); rmSync(other);
+        await changed();
+        if (!results.quoteCard || !results.bibliography) console.log('quote:', JSON.stringify({ hit, quoted, listed, kept }));
+      } catch (error) { console.log('quote:', error.message, await run(`document.querySelector('.m-sheet, .m-menu')?.innerText ?? ''`)); results.quoteCard = false; }
 
       // Words chosen in a card become a flashcard, linked to it; the card itself is not changed. Then it is studied.
       window.setContentSize(390, 844);
@@ -923,6 +1009,18 @@ if (!process.versions.electron) {
       };
       await newSource();
       results.source = await waitFor(`document.querySelector('.m-app').dataset.screen === 'card' && document.querySelector('.m-card .cm-content')?.textContent.includes('Origin of Species')`, 'the saved source', 60).catch(() => false);
+      // New Idea: a Zettel of one's own from the source, linked back to it.
+      try {
+        await run(`document.querySelector('.m-card [aria-label="More"]').click(); 0`); await wait(150);
+        await run(`[...document.querySelectorAll('.m-menu button')].find(e => e.textContent === 'New Idea').click(); 0`);
+        await waitFor(`document.querySelector('.m-card .cm-content')?.textContent.includes('Related cards')`, 'the new idea');
+        await wait(400);
+        await type('Variation is raw material');
+        const idea = () => readdirSync(path.join(vault, 'Zettel')).map(name => readFileSync(path.join(vault, 'Zettel', name), 'utf8')).find(text => text.includes('# Variation is raw material'));
+        for (let i = 0; i < 60 && !idea(); i++) await wait(100);
+        results.newIdea = /^card_id:/m.test(idea() ?? '') && /## Related cards\n\n- .*Origin of Species.* — develops this card\./.test(idea());
+        if (!results.newIdea) console.log('idea:', JSON.stringify(idea()));
+      } catch (error) { console.log('idea:', error.message); results.newIdea = false; }
       await run(`document.querySelector('.m-card .m-chevron, .m-card .m-back').click(); 0`);
       await waitFor(`Boolean(document.querySelector('.m-cards .m-back'))`, 'the list');
       await newSource();
@@ -1357,7 +1455,7 @@ if (!process.versions.electron) {
     results.backWidth = slimBacks.length === 0;
     if (slimBacks.length) console.log('narrow Back:', slimBacks.join(', '));
     for (const [control, screen] of unnamed) console.log('no name:', screen, control);
-    const names = ['pictureCard', 'deckName', 'named', 'resumeCard', 'resumeChapter', 'resumeSafe', 'backWidth', 'resizeKeeps', 'find', 'macKeys', 'library', 'workshops', 'wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
+    const names = ['pictureCard', 'padResearchUsed', 'quoteCard', 'bibliography', 'phoneResearch', 'newIdea', 'thoughtNames', 'deckName', 'named', 'resumeCard', 'resumeChapter', 'resumeSafe', 'backWidth', 'resizeKeeps', 'find', 'macKeys', 'library', 'workshops', 'wordGoals', 'compile', 'readerDocked', 'readerMark', 'readerPinch', 'historyCard', 'historyExposition', 'debateHidden', 'debateStart', 'debateTapSaves', 'debateEmpty', 'debateTools', 'debateColumn', 'debateKind', 'debateLeft', 'debateLinked', 'debateMenu', 'debateStance', 'debatePhoneOpen', 'debatePan', 'debateCarry', 'debateBeside', 'debatePinch', 'mapSelect', 'mapMoveAll', 'mapLeft', 'mapReturned', 'mapIdea', 'mapMouse', 'mapSaved', 'mapBranch', 'mapMove', 'mapUndo', 'mapPan', 'mapPinch', 'mapStays', 'mapHold', 'mapColour', 'mapConnect', 'mapOpen', 'mapPhoneTools', 'mapPhoneOpen', 'mapPhoneBack', 'undoTrash', 'undoMove', 'picturePasted', 'pictureSaved', 'pictureButton', 'pulled', 'bothKept', 'keepsWriting', 'chapters', 'cursorMenu', 'menuInside', 'flashcard', 'study', 'source', 'sourceTwice', 'template', 'templateLeft', 'turned', 'typeQuick', 'typeZettel', 'sameBook', 'sameBookFits', 'indexFiled', 'indexListed', 'indexOpens', 'colour', 'move', 'links', 'phoneList', 'phoneCard', 'nativeTyping', 'phonePreview', 'keyboardBar', 'phoneSaved', 'edgeSwipe', 'search', 'swipeTrash', 'longPress', 'deepLink', 'newFocused', 'newCard', 'titleFollows', 'padFolder', 'padPreview', 'previewKept', 'previewOnOpen', 'besides', 'continueCard', 'printed', 'keyCommands', 'quickOpen', 'padNarrow', 'phoneReader', 'readerBack', 'padReader', 'settings', 'extensions', 'exposition', 'writingRoom', 'padResearch', 'manuscriptTrash', 'folderPdfs'];
     const ok = names.every(name => results[name] === true);
     console.log(JSON.stringify({ ...results, errors }, null, 1));
     if (!ok) console.log('failed checks:', names.filter(name => results[name] !== true));
