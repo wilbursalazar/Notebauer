@@ -43,3 +43,19 @@ test('on a phone a debate is one column that makes room for the card being writt
     for (const side of ['aff', 'def']) assert.ok(room.next[side].y + 44 <= place.y || room.next[side].y >= place.y + 72, `${side} +`);
   }
 });
+
+test('a card is coloured by who is speaking: an objection changes hands, evidence does not', () => {
+  const card = (path, content) => ({ path, title: path, content });
+  const under = (parent, role, stance) => `<!-- cardify:debate=${role} -->\n${stance ? `<!-- cardify:stance=${stance} -->\n` : ''}Primary parent: [[${parent}]]\n`;
+  const branch = (parent, ...primaryBranches) => ({ parent, primaryBranches });
+  const map = { project: null,
+    aff: [branch(card('point', '<!-- cardify:debate=aff -->'),
+      branch(card('objection', under('point', 'objection', 'challenges')),
+        branch(card('reply', under('objection', 'reply'))),
+        branch(card('their evidence', under('objection', 'evidence', 'supports')))),
+      branch(card('old objection', under('point', 'objection'))),
+      branch(card('evidence', under('point', 'evidence', 'supports'))))],
+    def: [branch(card('against', '<!-- cardify:debate=def -->'), branch(card('answer', under('against', 'objection', 'challenges'))))] };
+  assert.deepEqual(Object.fromEntries(debateNodes(map).map(node => [node.id, node.voice])), { point: 'aff', objection: 'neg', reply: 'aff', 'their evidence': 'neg',
+    'old objection': 'neg', evidence: 'aff', against: 'neg', answer: 'aff' });
+});

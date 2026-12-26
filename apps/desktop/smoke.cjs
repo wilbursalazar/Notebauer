@@ -2300,7 +2300,7 @@ if (!process.versions.electron) {
         };
         await prompt('Smoke resolution');
         await waitFor('Boolean(document.querySelector(".debate-resolution-card"))', 'the resolution');
-        await run(`document.querySelector('[aria-label="New AFF point"]').click(); 0`);
+        await run(`document.querySelector('[aria-label="New affirmative point"]').click(); 0`);
         await prompt('Smoke point');
         await waitFor('document.querySelectorAll(".debate-node[data-side=aff]").length === 1', 'the AFF point');
         await run(`document.querySelector('[aria-label="Add to Smoke point"]').click(); 0`);
@@ -2313,6 +2313,9 @@ if (!process.versions.electron) {
           && objection.includes('card_id: "AFF-01-OB-01"') && objection.includes('<!-- cardify:debate=objection -->')
           && objection.includes('Primary parent: [[Debate/AFF-01 Smoke point]]') && objection.includes('<!-- cardify:stance=challenges -->');
         if (!debateOK) console.log('debate:', names, JSON.stringify(objection));
+        // Coloured by who is speaking: the objection under an affirmative point is the negative's.
+        const voices = await run(`[...document.querySelectorAll('.debate-node[data-side]')].map(e => [e.querySelector('.debate-node-kind').textContent, e.dataset.voice, getComputedStyle(e.querySelector('.debate-node-kind')).color])`);
+        if (voices.map(v => v.slice(0, 2).join()).join('|') !== 'Affirmative,aff|Objection,neg' || voices[0][2] === voices[1][2]) { debateOK = false; console.log('debate voices:', JSON.stringify(voices)); }
         // ⌘Z takes back the last step, a card or a change, and ⇧⌘Z does it again; a card changed since is left alone.
         const undo = async (...more) => { for (const type of ['keyDown', 'keyUp']) page.sendInputEvent({ type, keyCode: 'Z', modifiers: [process.platform === 'darwin' ? 'meta' : 'control', ...more] }); };
         const onDisk = async (check, what) => { for (let i = 0; i < 60; i++) { if (check()) return; await wait(50); } throw new Error(what); };

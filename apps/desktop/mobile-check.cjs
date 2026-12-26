@@ -1415,7 +1415,7 @@ if (!process.versions.electron) {
       await tap(start[0], start[1]);
       results.debateStart = await waitFor(`Boolean(document.querySelector('.debate-resolution-card'))`, 'the resolution', 50).catch(() => false);
       await wait(200);
-      const aff = await place('[aria-label="New AFF point"]');
+      const aff = await place('[aria-label="New affirmative point"]');
       await tap(aff[0], aff[1]); await drafting('a point');
       await type('Trade came by sea');
       // Tapping elsewhere keeps what was typed.
@@ -1423,7 +1423,7 @@ if (!process.versions.electron) {
       results.debateTapSaves = await until(() => filed().some(name => name.startsWith('AFF-01 Trade came')));
       await waitFor(`!${drafted}`, 'the point filed');
       // Nothing typed: tapping elsewhere drops it.
-      const def = await place('[aria-label="New DEF point"]');
+      const def = await place('[aria-label="New negative point"]');
       await tap(def[0], def[1]); await drafting('an empty point');
       await tap(...await empty()); await wait(200);
       results.debateEmpty = !await run(drafted) && filed().length === 2;
@@ -1447,9 +1447,10 @@ if (!process.versions.electron) {
       await touch('touchStart', [goths[0], goths[1]]); await wait(650); await touch('touchEnd'); await wait(150);
       results.debateMenu = await run(`[...document.querySelectorAll('.m-menu button')].map(e => e.textContent).includes('Mark as Supporting')`);
       await shot('phone-debate-menu');
+      if (await run(`document.querySelector('.debate-node.selected')?.dataset.voice`) !== 'neg') throw new Error('an objection to an affirmative point is the negative speaking');
       await press('Mark as Supporting');
       results.debateStance = await until(() => read('Goths').includes('<!-- cardify:stance=supports -->'));
-      await waitFor(`document.querySelector('.debate-node.selected')?.dataset.tone === 'for'`, 'the stance shown');
+      await waitFor(`document.querySelector('.debate-node.selected')?.dataset.voice === 'aff'`, 'the stance shown');
       await press('Open');
       results.debatePhoneOpen = await waitFor(`document.querySelector('.m-detail .cm-content')?.textContent.includes('Goths')`, 'the card on iPhone', 50).catch(() => false);
       await run(`document.querySelector('.m-detail [aria-label="Back to Cards"]').click(); 0`);
@@ -1458,7 +1459,7 @@ if (!process.versions.electron) {
       window.setContentSize(1180, 820);
       await waitFor(`Boolean(document.querySelector('.m-regular .debate-node'))`, 'the debate on iPad'); await wait(400);
       const write = async (label, text) => { const at = await place(`[aria-label="${label}"]`); await tap(at[0], at[1]); await drafting(text); await type(text); await tap(...await empty()); await until(() => filed().some(name => name.includes(text))); await waitFor(`!${drafted}`, text); await wait(300); };
-      await write('New AFF point', 'Walls held');
+      await write('New affirmative point', 'Walls held');
       await tap(...await empty()); await wait(100);
       const before = await debateNode('Goths'), wasAt = read('Goths');
       await pull([before[0], before[1]], [before[0] + 60, before[1] + 40]);

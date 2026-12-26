@@ -6,7 +6,7 @@ export const OFFICIAL_ADDONS = [
   { id: 'writing-history', name: 'Writing History',
     summary: 'Record exposition writing sessions on this device. Open the calendar in the title bar from any workspace to see daily word counts.' },
   { id: 'debate', name: 'Debate',
-    summary: 'Build an argument map: a resolution, AFF and DEF points, and the objections, evidence and replies under each.' },
+    summary: 'Build an argument map: a resolution, affirmative and negative points, and the objections, evidence and replies under each.' },
 ];
 
 const key = id => `addon-on:${id}`;

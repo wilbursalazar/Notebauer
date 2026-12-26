@@ -34,7 +34,7 @@ export interface NewDebateCard {
   /** The vault card (with .md) this one answers, for a connected card. */
   parent?: string | null;
   stance?: DebateStance | null;
-  /** The resolution card (with .md) a new AFF or DEF point belongs to. */
+  /** The resolution card (with .md) a new affirmative or negative point belongs to. */
   project?: string | null;
   portrait?: boolean;
 }

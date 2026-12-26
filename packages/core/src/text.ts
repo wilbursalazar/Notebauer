@@ -7,7 +7,7 @@ export const LUHMANN_ROOT = /^([0-9]{1,6})(?:[/,][0-9]+)?(?:[a-z]+[0-9]*)*(?:[/,
 export const FILE_ID = /^([0-9]+(?:[a-z]+[0-9]*)*)(?:[ _-]|$)/i;
 const DATE_BASE = /^([0-9]{2}-[0-9]{2}-[0-9]{2}(?:-[0-9]{4})?)(?:-[0-9]{2,})?(?:[a-zA-Z]+[0-9]*)*$/;
 const DATE_ID = /^((?:[0-9]{12}|[0-9]{8}|[0-9]{2}-[0-9]{2}-[0-9]{2}(?:-[0-9]{4})?)(?:-[0-9]{2,})?(?:[A-Za-z]+[0-9]*)*)(?:[ _-]|$)/;
-const DEBATE_ID = /^((?:AFF|DEF)-[0-9]+(?:[a-z]+[0-9]*)*(?:-(?:OB|EV|AR|RE|NT)-[0-9]+(?:[a-z]+[0-9]*)*)*)(?:[ _-]|$)/i;
+const DEBATE_ID = /^((?:AFF|NEG|DEF)-[0-9]+(?:[a-z]+[0-9]*)*(?:-(?:OB|EV|AR|RE|NT)-[0-9]+(?:[a-z]+[0-9]*)*)*)(?:[ _-]|$)/i;
 const HEADING = /^#{1,6}(?:\s+|$)/;
 
 /** Rust's str::lines: split on \n and drop one trailing \r per line; no final empty line. */

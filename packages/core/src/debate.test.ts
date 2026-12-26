@@ -118,9 +118,10 @@ test('debate notes: roles, projects, primary and related links, safe edits', () 
 
 test('debate IDs: AFF/DEF series, child codes, filenames', () => {
   assert.equal(suggestDebateId('aff', []), 'AFF-01');
-  assert.equal(suggestDebateId('def', ['aff-99']), 'DEF-01');
+  assert.equal(suggestDebateId('def', ['aff-99']), 'NEG-01');
   assert.equal(suggestDebateId('aff', ['aff-01', 'AFF-03', 'AFF-02a']), 'AFF-04');
-  assert.equal(suggestDebateId('def', ['def-1', 'DEF-0002']), 'DEF-03');
+  assert.equal(suggestDebateId('def', ['def-1', 'DEF-0002']), 'NEG-03'); // negative points were DEF until 1.0.55; one count
+  assert.equal(suggestDebateId('def', ['DEF-02', 'NEG-03-OB-01']), 'NEG-04');
   assert.equal(suggestDebateId('aff', ['AFF-01a']), 'AFF-02');
   assert.ok(suggestDebateId('project', []) === null && suggestDebateId('evidence', []) === null);
   const newAff = '# Idea\n\n<!-- cardify:debate=aff -->\n';
@@ -321,7 +322,7 @@ test('debate edits on disk: stance, related link, loop refused', async () => {
     let text = await editDebateCard(drafts, child.card.id, { kind: 'stance', stance: 'challenges' });
     assert.equal(parseDebate(text).primaryStance, 'challenges');
     text = await editDebateCard(drafts, child.card.id, { kind: 'related', parent: d.card.id, explanation: 'also' });
-    assert.deepEqual(parseDebate(text).related, [{ path: 'Debate/DEF-01 D', explanation: 'also' }]);
+    assert.deepEqual(parseDebate(text).related, [{ path: 'Debate/NEG-01 D', explanation: 'also' }]);
     await assert.rejects(editDebateCard(drafts, a.card.id, { kind: 'primary', parent: child.card.id }), /loop back/);
     await assert.rejects(editDebateCard(drafts, child.card.id, { kind: 'primary', parent: null }), /related parents first/);
   } finally { await rm(root, { recursive: true, force: true }); }

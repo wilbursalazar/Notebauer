@@ -1,7 +1,7 @@
-// The Debate add-on: an argument read from the top down, on Maps' canvas. The resolution, its AFF and DEF points in a
-// row, and what's said about each stacked beneath it.
+// The Debate add-on: an argument read from the top down, on Maps' canvas. The resolution, its affirmative and negative
+// points in a row, and what's said about each stacked beneath it. A card's colour is who is speaking, not whose point it is under.
 //
-//   the + under a card      a new card about it; + AFF and + DEF add points
+//   the + under a card      a new card about it; + Affirmative and + Negative add points
 //   drag a card             onto another, to put it under that one
 //   double-click            opens the card beside the map
 //   right-click             everything else
@@ -15,9 +15,9 @@ import { DebateHierarchy, debateDisplayName, debateProjects, parseDebate } from 
 import { useUndoKeys } from './canvas-undo.js';
 import { Glyph } from './icons.jsx';
 import { useMapTouch } from './map-touch.js';
-import { belowBranch, debateBoxes, debateNodes, debateStack, NODE_WIDTH, ROOT_WIDTH, STACK_WIDTH, step, trunk } from './debate-layout.js';
+import { belowBranch, debateBoxes, debateNodes, debateStack, NODE_WIDTH, ROOT_WIDTH, saidBy, STACK_WIDTH, step, trunk } from './debate-layout.js';
 
-const KIND = { project: 'Resolution', aff: 'AFF', def: 'DEF', objection: 'Objection', evidence: 'Evidence', reply: 'Response', argument: 'Argument' };
+const KIND = { project: 'Resolution', aff: 'Affirmative', def: 'Negative', objection: 'Objection', evidence: 'Evidence', reply: 'Response', argument: 'Argument' };
 const STANCE = { objection: 'challenges', evidence: 'supports', argument: 'supports', reply: null };
 const NEW = ':new', UNASSIGNED = ':unassigned';
 const fileOf = path => `${path}.md`;
@@ -264,7 +264,7 @@ function DebateCanvas({ map, focus, selected, select, open, menu, create, putUnd
     if (event.button !== 0 || event.target.closest('button, .debate-draft')) return;
     const id = under(event), node = nodes.find(item => item.id === id);
     canvas.current.setPointerCapture(event.pointerId);
-    // AFF and DEF points belong to the resolution, so only what's beneath them is carried.
+    // Points belong to the resolution, so only what's beneath them is carried.
     setDrag({ id, carry: Boolean(node && node.depth > 1 && !busy && (!touch || id === selected)), start: [event.clientX, event.clientY], view, by: [0, 0], moved: false });
   }
   function move(event) {
@@ -304,10 +304,10 @@ function DebateCanvas({ map, focus, selected, select, open, menu, create, putUnd
       {nodes.map(node => {
         const info = parseDebate(node.card.content), box = at(node.id), kind = KIND[info.role] ?? 'Note';
         return <div key={node.id} ref={element => { if (element) elements.current.set(node.id, element); else elements.current.delete(node.id); }}
-          data-node={node.id} data-tone={info.role === 'aff' || info.primaryStance === 'supports' ? 'for' : info.role === 'def' || info.primaryStance === 'challenges' ? 'against' : undefined}
+          data-node={node.id} data-voice={node.voice}
           data-side={node.side ?? undefined} className={`map-node map-card debate-node${node.side ? '' : ' debate-resolution-card'}${selected === node.id ? ' selected' : ''}${drag?.over === node.id ? ' target' : ''}${carried?.has(node.id) ? ' moving' : ''}`}
           style={{ left: box.x, top: box.y, width: node.side ? cardWidth : ROOT_WIDTH, pointerEvents: carried?.has(node.id) ? 'none' : undefined }}
-          role="button" tabIndex={0} aria-pressed={selected === node.id} aria-label={`${kind}: ${node.card.title}`}
+          role="button" tabIndex={0} aria-pressed={selected === node.id} aria-label={`${kind}${node.voice && !isPoint(info) ? `, ${node.voice === 'aff' ? 'affirmative' : 'negative'}` : ''}: ${node.card.title}`}
           onKeyDown={event => {
             if (event.target !== event.currentTarget) return;
             if (event.key === 'Enter') { event.preventDefault(); open(node.id); }
@@ -320,10 +320,10 @@ function DebateCanvas({ map, focus, selected, select, open, menu, create, putUnd
             onClick={() => respond(node.id)}>+</button>}
         </div>;
       })}
-      {!focus && ['aff', 'def'].filter(side => !(draft && !draft.parent && draft.side === side)).map(side => <button key={side} type="button" className="debate-point" data-tone={side === 'aff' ? 'for' : 'against'}
-        aria-label={`New ${side.toUpperCase()} point`} style={side === 'aff' && !stacked ? { right: -next.aff.x, top: next.aff.y } : { left: next[side].x, top: next[side].y }} disabled={busy}
-        onClick={() => write({ parent: null, side, role: side, stance: null })}>+ {side.toUpperCase()}</button>)}
-      {draft && <Draft key={`${draft.parent}|${draft.side}`} draft={draft} place={place} width={cardWidth} change={role => setDraft({ ...draft, role, stance: STANCE[role] })}
+      {!focus && ['aff', 'def'].filter(side => !(draft && !draft.parent && draft.side === side)).map(side => <button key={side} type="button" className="debate-point" data-voice={side === 'aff' ? 'aff' : 'neg'}
+        aria-label={`New ${KIND[side].toLowerCase()} point`} style={side === 'aff' && !stacked ? { right: -next.aff.x, top: next.aff.y } : { left: next[side].x, top: next[side].y }} disabled={busy}
+        onClick={() => write({ parent: null, side, role: side, stance: null })}>+ {KIND[side]}</button>)}
+      {draft && <Draft key={`${draft.parent}|${draft.side}`} draft={draft} voice={draft.parent ? saidBy(nodes.find(node => node.id === draft.parent)?.voice, draft.role, draft.stance) : draft.side === 'aff' ? 'aff' : 'neg'} place={place} width={cardWidth} change={role => setDraft({ ...draft, role, stance: STANCE[role] })}
         save={async title => { if (await create({ ...draft, title })) setDraft(null); }} cancel={() => setDraft(null)} finish={touch ? finish : null} />}
     </div>
     {chosen && <div className="map-touch-tools" role="toolbar" aria-label="Chosen" onPointerDown={event => event.stopPropagation()}>
@@ -335,7 +335,7 @@ function DebateCanvas({ map, focus, selected, select, open, menu, create, putUnd
 }
 
 /** The card being written, in the place it will take. */
-function Draft({ draft, place, width, change, save, cancel, finish }) {
+function Draft({ draft, voice, place, width, change, save, cancel, finish }) {
   const [title, setTitle] = useState(''), [saving, setSaving] = useState(false), field = useRef(null), sending = useRef(false), inside = useRef(0);
   useEffect(() => { field.current?.focus({ preventScroll: true }); }, []);
   const submit = async () => { if (!title.trim() || sending.current) return; sending.current = true; setSaving(true); await save(title.trim()); sending.current = false; setSaving(false); };
@@ -348,7 +348,7 @@ function Draft({ draft, place, width, change, save, cancel, finish }) {
     document.addEventListener('visibilitychange', left);
     return () => document.removeEventListener('visibilitychange', left);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  return <form className="map-node map-card debate-draft debate-prompt" style={{ left: place.x, top: place.y, width }} onSubmit={event => { event.preventDefault(); void submit(); }}
+  return <form className="map-node map-card debate-draft debate-prompt" data-voice={voice} style={{ left: place.x, top: place.y, width }} onSubmit={event => { event.preventDefault(); void submit(); }}
     onPointerDown={() => { inside.current = performance.now(); }}
     onBlur={event => {
       if (event.currentTarget.contains(event.relatedTarget)) return;

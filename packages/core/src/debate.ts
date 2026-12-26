@@ -3,14 +3,14 @@
 // connections, so they stay readable in the editor, in Obsidian and in notebauer for Mac:
 //   <!-- cardify:debate=aff -->              the kind (project = a resolution)
 //   <!-- cardify:stance=supports -->         how it relates to its primary parent
-//   Debate project: [[Debates/Resolution]]   an AFF or DEF point's resolution(s)
+//   Debate project: [[Debates/Resolution]]   an affirmative or negative point's resolution(s)
 //   Primary parent: [[Debate/AFF-01 Point]] — why     its home in the tree
 //   Related parent: [[Debate/DEF-01 Point]] — why     a cross-link
 import { cardId } from './text.ts';
 
 const DATE_ID = /^((?:[0-9]{12}|[0-9]{8}|[0-9]{2}-[0-9]{2}-[0-9]{2}(?:-[0-9]{4})?)(?:-[0-9]{2,})?(?:[A-Za-z]+[0-9]*)*)(?:[ _-]|$)/;
 const LUHMANN_ID = /^([0-9]+(?:[A-Za-z]+[0-9]*)*)(?:[ _-]|$)/;
-const DEBATE_ID = /^((?:AFF|DEF)-[0-9]+(?:[a-z]+[0-9]*)*(?:-(?:OB|EV|AR|RE|NT)-[0-9]+(?:[a-z]+[0-9]*)*)*)(?:[ _-]|$)/i;
+const DEBATE_ID = /^((?:AFF|NEG|DEF)-[0-9]+(?:[a-z]+[0-9]*)*(?:-(?:OB|EV|AR|RE|NT)-[0-9]+(?:[a-z]+[0-9]*)*)*)(?:[ _-]|$)/i;
 
 export const DEBATE_ROLES = ['project', 'aff', 'def', 'evidence', 'objection', 'argument', 'reply'] as const;
 export type DebateRole = typeof DEBATE_ROLES[number];
@@ -245,15 +245,16 @@ export function debateTemplate(role: DebateRole | null): string {
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&');
 const CODES: Partial<Record<DebateRole, string>> = { objection: 'OB', evidence: 'EV', argument: 'AR', reply: 'RE' };
 
-/** The next AFF-nn or DEF-nn. Each series counts up from the greatest number used in any form. */
+/** The next AFF-nn or NEG-nn. Each series counts up from the greatest number used in any form.
+ * Negative points are `debate=def` in the files, and were numbered DEF-nn until 1.0.55; those keep their numbers. */
 export function suggestDebateId(role: DebateRole, existing: Iterable<string>): string | null {
   if (role !== 'aff' && role !== 'def') return null;
-  const prefix = role.toUpperCase();
-  const pattern = /^(AFF|DEF)-([0-9]+)(?:[A-Za-z]+[0-9]*)*(?:(?:-(?:OB|EV|AR|RE|NT)-[0-9]+(?:[A-Za-z]+[0-9]*)*)*|[/.][A-Za-z0-9./-]*)$/i;
+  const prefix = role === 'aff' ? 'AFF' : 'NEG';
+  const pattern = /^(AFF|NEG|DEF)-([0-9]+)(?:[A-Za-z]+[0-9]*)*(?:(?:-(?:OB|EV|AR|RE|NT)-[0-9]+(?:[A-Za-z]+[0-9]*)*)*|[/.][A-Za-z0-9./-]*)$/i;
   let largest = 0;
   for (const value of existing) {
     const match = pattern.exec(value);
-    if (!match || match[1].toUpperCase() !== prefix) continue;
+    if (!match || (match[1].toUpperCase() === 'AFF') !== (role === 'aff')) continue;
     const serial = Number(match[2]);
     if (Number.isSafeInteger(serial)) largest = Math.max(largest, serial);
   }
@@ -316,7 +317,7 @@ export function debateParentId(text: string, path: string): string | null {
   return DEBATE_ID.exec(stem)?.[1] ?? DATE_ID.exec(stem)?.[1] ?? LUHMANN_ID.exec(stem)?.[1] ?? null;
 }
 
-/** A new AFF/DEF card gets the next ID; other kinds and cards that already have one are unchanged. */
+/** A new affirmative or negative point gets the next ID; other kinds and cards that already have one are unchanged. */
 export function prepareDebateCard(draft: string, existing: Iterable<string>): string | null {
   const info = parseDebate(draft);
   if (!info.valid) return null;

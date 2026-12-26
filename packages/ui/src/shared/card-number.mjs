@@ -1,7 +1,7 @@
 const filenamePatterns = [
   /^((?:\d{12}|\d{8}|\d{2}-\d{2}-\d{2}(?:-\d{4})?)(?:-\d{2,})?(?:[a-z]+\d*)*)(?=$|[ _-])/i,
   /^(\d+(?:[a-z]+\d*)*)(?=$|[ _-])/i,
-  /^((?:AFF|DEF)-\d+(?:[a-z]+\d*)*(?:-(?:OB|EV|AR|RE|NT)-\d+(?:[a-z]+\d*)*)*)(?=$|[ _-])/i,
+  /^((?:AFF|NEG|DEF)-\d+(?:[a-z]+\d*)*(?:-(?:OB|EV|AR|RE|NT)-\d+(?:[a-z]+\d*)*)*)(?=$|[ _-])/i,
 ];
 
 export function cardID(id, metadata) {
