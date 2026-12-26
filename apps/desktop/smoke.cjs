@@ -744,6 +744,44 @@ if (!process.versions.electron) {
             console.log('Closing with an active map idea saved the text');
             app.exit(0); return;
           }
+          if (process.env.NOTEBAUER_MAP_DROP === 'undo') {
+            // ⌘Z as it is really pressed: wherever the last step on the map was made from.
+            const command = process.platform === 'darwin' ? 'meta' : 'control';
+            const undo = async (...more) => { for (const type of ['keyDown', 'keyUp']) page.sendInputEvent({ type, keyCode: 'Z', modifiers: [command, ...more] }); await wait(150); };
+            const cards = () => run('document.querySelectorAll(".map-card").length'), idea = () => run('document.querySelectorAll(".map-idea-text").length');
+            const spot = await run(`(() => { const r = document.querySelector('.map-canvas').getBoundingClientRect(); return [Math.round(r.right - 60), Math.round(r.bottom - 60)]; })()`);
+            const click = async ([x, y], clickCount = 1) => { for (const type of ['mouseDown', 'mouseUp']) page.sendInputEvent({ type, x, y, button: 'left', clickCount }); await wait(60); };
+            const count = await cards();
+            await click(spot); await click(spot, 2);
+            await waitFor('document.activeElement?.classList.contains("map-idea-input")', 'a new idea');
+            await page.insertText('An idea');
+            await press('Return'); // clicking away needs a window with the focus, which this one may not have
+            assert.equal(await idea(), 1, 'an idea');
+            await undo(); assert.equal(await idea(), 0, 'undo an idea');
+            await undo('shift'); assert.equal(await idea(), 1, 'redo an idea');
+            await undo();
+            await run(`(() => { const field = document.createElement('input'); field.id = 'elsewhere'; document.body.append(field); field.focus();
+              const data = new DataTransfer(), canvas = document.querySelector('.map-canvas'), r = canvas.getBoundingClientRect();
+              data.setData('application/x-notebauer-stack-cards', JSON.stringify({ cards: ['Research/Eco on reading cards.md'] }));
+              for (const type of ['dragover', 'drop']) canvas.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data, clientX: r.x + 300, clientY: r.y + 300 })); })(); 0`);
+            await wait(200);
+            assert.equal(await cards(), count + 1, 'a card dropped from the list');
+            await undo(); assert.equal(await cards(), count, 'undo a card dropped while typing in the list');
+            const node = await run(`(() => { const r = document.querySelector('.map-card').getBoundingClientRect(); return [Math.round(r.x + 30), Math.round(r.y + 12)]; })()`);
+            await run(`document.querySelector('#elsewhere').focus(); 0`);
+            const at = () => run(`Math.round(document.querySelector('.map-card').getBoundingClientRect().x)`), was = await at();
+            page.sendInputEvent({ type: 'mouseDown', x: node[0], y: node[1], button: 'left', clickCount: 1 });
+            for (const by of [10, 40, 60]) { page.sendInputEvent({ type: 'mouseMove', x: node[0] + by, y: node[1], button: 'left', modifiers: ['leftButtonDown'] }); await wait(30); }
+            page.sendInputEvent({ type: 'mouseUp', x: node[0] + 60, y: node[1], button: 'left', clickCount: 1 }); await wait(150);
+            assert.ok(Math.abs(await at() - was - 60) < 3, 'moved a card');
+            await undo(); assert.ok(Math.abs(await at() - was) < 3, 'undo a move');
+            await click(node);
+            await mapTool('Remove'); assert.equal(await cards(), count - 1);
+            await run(`document.querySelector('.chrome-rail-button').focus(); 0`);
+            await undo(); assert.equal(await cards(), count, 'undo Remove with a button outside the map focused');
+            console.log('Map undo passed');
+            app.exit(0); return;
+          }
           await run(`const canvas=document.querySelector('.map-canvas'); canvas.focus(); canvas.dispatchEvent(new KeyboardEvent('keydown',{key:'a',metaKey:true,bubbles:true}));0`);
           if (process.env.NOTEBAUER_MAP_DROP === 'isolate') {
             assert.equal(await run('document.querySelectorAll(".map-link").length'), 1);
@@ -2275,7 +2313,28 @@ if (!process.versions.electron) {
           && objection.includes('card_id: "AFF-01-OB-01"') && objection.includes('<!-- cardify:debate=objection -->')
           && objection.includes('Primary parent: [[Debate/AFF-01 Smoke point]]') && objection.includes('<!-- cardify:stance=challenges -->');
         if (!debateOK) console.log('debate:', names, JSON.stringify(objection));
-      } catch (error) { console.log('debate:', String(error), await run(`[document.activeElement?.tagName, document.activeElement?.className, Boolean(document.querySelector('.debate-prompt input')), document.querySelector('.debate-view')?.innerText.slice(0, 200)]`).catch(() => null)); }
+        // ⌘Z takes back the last step, a card or a change, and ⇧⌘Z does it again; a card changed since is left alone.
+        const undo = async (...more) => { for (const type of ['keyDown', 'keyUp']) page.sendInputEvent({ type, keyCode: 'Z', modifiers: [process.platform === 'darwin' ? 'meta' : 'control', ...more] }); };
+        const onDisk = async (check, what) => { for (let i = 0; i < 60; i++) { if (check()) return; await wait(50); } throw new Error(what); };
+        const file = path.join(folder, 'AFF-01-OB-01 Smoke objection.md'), there = () => require('node:fs').existsSync(file);
+        await run(`[...document.querySelectorAll('.debate-node')].find(e => e.textContent.includes('Smoke objection')).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: 400, clientY: 300 })); 0`);
+        await run(`(() => { const r = [...document.querySelectorAll('.debate-node')].find(e => e.textContent.includes('Smoke objection')).getBoundingClientRect();
+          [...document.querySelectorAll('.debate-node')].find(e => e.textContent.includes('Smoke objection')).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.x + 20, clientY: r.y + 20 })); })(); 0`);
+        await waitFor(`[...document.querySelectorAll('[role=menuitem]')].some(e => e.textContent.includes('Mark as Supporting'))`, 'the debate menu');
+        await run(`[...document.querySelectorAll('[role=menuitem]')].find(e => e.textContent.includes('Mark as Supporting')).click(); 0`);
+        await onDisk(() => readFileSync(file, 'utf8').includes('cardify:stance=supports'), 'marked as supporting');
+        await wait(300);
+        await undo(); await onDisk(() => readFileSync(file, 'utf8') === objection, 'undo the stance');
+        await undo(); await onDisk(() => !there(), 'undo the card');
+        await waitFor('document.querySelectorAll(".debate-node[data-side=aff]").length === 1', 'the card gone from the map');
+        await undo('shift'); await onDisk(() => there() && readFileSync(file, 'utf8') === objection, 'redo the card');
+        await undo('shift'); await onDisk(() => readFileSync(file, 'utf8').includes('cardify:stance=supports'), 'redo the stance');
+        await undo(); await onDisk(() => readFileSync(file, 'utf8') === objection, 'undo it again');
+        writeFileSync(file, `${objection}\nWritten since.\n`);
+        await undo(); await waitFor(`document.querySelector('.debate-problem')?.textContent.includes('changed since')`, 'left alone');
+        if (!there()) throw new Error('a changed card must stay');
+        writeFileSync(file, objection);
+      } catch (error) { debateOK = false; console.log('debate:', String(error), await run(`[document.activeElement?.tagName, document.activeElement?.className, Boolean(document.querySelector('.debate-prompt input')), document.querySelector('.debate-view')?.innerText.slice(0, 200)]`).catch(() => null)); }
       await run(`document.querySelector('.debate-done')?.click(); localStorage.removeItem('addon-on:debate'); window.dispatchEvent(new Event('notebauer-official-addons')); 0`);
       // Quick capture (the panel the global shortcut opens): a title and a thought typed there and
       // Return save a Quick card with a uid; the panel closes and the library lists the card.

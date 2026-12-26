@@ -725,6 +725,19 @@ const commands = {
     current.remember(id, text);
     return text;
   },
+  /** One step of Debate's undo or redo: a card's text put back (`to`), the card taken away (`to` null) or brought back
+   * (`from` null). Only while the card is as that step left it: what was written since is never lost. */
+  async step_debate_card({ vaultKey, id, from, to }) {
+    const current = active(vaultKey), { vault } = current;
+    if (from === null) await commands.restore_card({ id, text: to });
+    else {
+      if (await vault.read(id).catch(() => null) !== from) throw new Error('That card has changed since, so it was left as it is.');
+      if (to === null) { await current.relocator.trash(id, from); addons.emit('card-deleted', { path: id }); }
+      else current.remember(id, await vault.save(id, from, to));
+    }
+    await report(current, [id], false);
+    return null;
+  },
   write_maps: ({ vaultKey, revision, data }) => new MapNotes(active(vaultKey).vault.fs).write(revision ?? null, data),
   async refresh_vault({ session: id }) {
     const current = active();

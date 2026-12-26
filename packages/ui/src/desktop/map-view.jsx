@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { mapPrintSvg, fills } from './map-print.js';
 import { invoke } from './backend.js';
 import { cardPath } from './board-folders.js';
+import { useUndoKeys } from './canvas-undo.js';
 import { useMapTouch } from './map-touch.js';
 import { Glyph } from './icons.jsx';
 import { writeStackDrag, readResearchDrag, researchDragEffect } from './library-file-ops.js';
@@ -779,6 +780,7 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
   }
 
   // ---- keyboard ----
+  useUndoKeys(redo => { if (board && !editing) undo(redo); });
   useEffect(() => {
     const active = event => canvas.current?.isConnected && board && !editing && !event.defaultPrevented
       && !event.target.closest?.('input, textarea, [contenteditable=true], .cm-editor, dialog')
@@ -815,7 +817,6 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
       if (!active(event)) return;
       const command = event.metaKey || event.ctrlKey;
       if ((event.key === 'Backspace' || event.key === 'Delete') && selection.length) { event.preventDefault(); removeSelected(); }
-      else if (command && event.key.toLowerCase() === 'z') { event.preventDefault(); undo(event.shiftKey); }
       else if (command && event.key.toLowerCase() === 'a') { event.preventDefault(); setSelection(visible.map(node => node.id)); }
       else if (event.key === 'Escape') setSelection([]);
       else if (event.key === 'Enter' && selection.length === 1 && mine.ideas.some(idea => idea.id === selection[0] && !isDivider(idea))) {
@@ -847,6 +848,7 @@ export default function MapView({ saveMap, manuscripts, sendResearch, createSect
   function drop(event) {
     if (!board || !researchDragEffect(event.dataTransfer)) return;
     event.preventDefault();
+    canvas.current.focus({ preventScroll: true }); // the next key is the map's, not the list's the card came from
     const ids = new Set(readResearchDrag(event.dataTransfer).ids);
     const entries = (cards ?? []).filter(card => ids.has(card.id) && !card.manuscript);
     const [x, y] = toWorld(event.clientX, event.clientY);

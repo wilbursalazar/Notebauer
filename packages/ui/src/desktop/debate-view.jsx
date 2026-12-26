@@ -12,6 +12,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 import { DebateHierarchy, debateDisplayName, debateProjects, parseDebate } from '@notebauer/core/debate.ts';
+import { useUndoKeys } from './canvas-undo.js';
+import { Glyph } from './icons.jsx';
 import { useMapTouch } from './map-touch.js';
 import { belowBranch, debateBoxes, debateNodes, debateStack, NODE_WIDTH, ROOT_WIDTH, STACK_WIDTH, step, trunk } from './debate-layout.js';
 
@@ -31,6 +33,10 @@ export default function DebateView({ vaultKey, cards, openCard, onCreatedCard, c
   const [naming, setNaming] = useState(false); // a new resolution
   const [linking, setLinking] = useState(null); // the card an existing one goes under
   const loads = useRef(0);
+  const [history, setHistory] = useState({ undo: [], redo: [] }); // steps: each card changed, { id, from, to } (null: no card)
+  const doing = useRef(Promise.resolve()); // one step at a time, however fast the keys
+  const serial = run => (doing.current = doing.current.then(run, run));
+  const did = step => setHistory(now => ({ undo: [...now.undo.slice(-99), step], redo: [] }));
 
   const load = useCallback(async () => {
     const run = ++loads.current;
@@ -55,30 +61,57 @@ export default function DebateView({ vaultKey, cards, openCard, onCreatedCard, c
   // iPhone and iPad: a card open beside the map is saved first, and nothing watches the vault, so it is read again after.
   const settled = async () => (await touch?.settle()) ?? (id => id);
 
-  async function create({ role, stance, parent, title }) {
+  const create = request => serial(async () => {
+    const { role, stance, parent, title } = request;
     try {
       setProblem('');
       const now = await settled();
-      const { card } = await invoke('create_debate_card', { vaultKey, role, title, stance: stance ?? null, portrait,
+      const { card, text } = await invoke('create_debate_card', { vaultKey, role, title, stance: stance ?? null, portrait,
         parent: parent ? now(fileOf(parent)) : null, project: isPoint({ role }) && projectPath ? fileOf(projectPath) : null });
       setNaming(false);
       onCreatedCard?.(card);
+      did({ id: card.id, from: null, to: text });
       const path = card.id.replace(/\.md$/i, '');
       if (role === 'project') choose(path);
       await load();
       setSelected(path);
       return true;
     } catch (error) { setProblem(message(error)); return false; }
-  }
-  async function edit(path, ...changes) {
+  });
+  const edit = (path, ...changes) => serial(async () => {
     try {
       setProblem('');
-      const now = await settled();
-      for (const change of changes) await invoke('edit_debate_card', { vaultKey, id: now(fileOf(path)), edit: change.parent ? { ...change, parent: now(change.parent) } : change });
+      const now = await settled(), id = now(fileOf(path));
+      const from = (await invoke('read_research_texts', { vaultKey, ids: [id] }))[id];
+      let to = from;
+      try { for (const change of changes) to = await invoke('edit_debate_card', { vaultKey, id, edit: change.parent ? { ...change, parent: now(change.parent) } : change }); }
+      finally { if (to !== from) did({ id, from, to }); }
     } catch (error) { setProblem(message(error)); }
     await touch?.changed();
     await load();
-  }
+  });
+  /** Takes the last step back, or does it again. A step whose card has changed since is dropped, and said so. */
+  const latest = useRef(history);
+  latest.current = history;
+  const undo = (redo = false) => serial(async () => {
+    const step = latest.current[redo ? 'redo' : 'undo'].at(-1);
+    if (!step || busy) return;
+    let done = true;
+    try {
+      setProblem('');
+      await settled();
+      await invoke('step_debate_card', { vaultKey, id: step.id, from: redo ? step.from : step.to, to: redo ? step.to : step.from });
+    } catch (error) { done = false; setProblem(message(error)); }
+    const next = { undo: [...latest.current.undo], redo: [...latest.current.redo] };
+    next[redo ? 'redo' : 'undo'].pop();
+    if (done) next[redo ? 'undo' : 'redo'].push(step);
+    latest.current = next;
+    setHistory(next);
+    await touch?.changed();
+    await load();
+    if (done) setSelected((redo ? step.to : step.from) === null ? null : step.id.replace(/\.md$/i, ''));
+  });
+  useUndoKeys(redo => void undo(redo));
   const open = path => { const entry = entries.get(fileOf(path)); if (entry && !busy) openCard(entry); };
   // Moving a card keeps whether it supports or challenges: a new parent alone would clear that.
   const putUnder = (path, parent) => {
@@ -119,6 +152,7 @@ export default function DebateView({ vaultKey, cards, openCard, onCreatedCard, c
       </select>}
       {focus && <button type="button" className="map-quiet" onClick={() => setFocus(null)}>Show Whole Map</button>}
       {!(touch && (!map || empty)) && <span className="map-spacer" />}
+      {touch && map && !empty && <button type="button" className="m-icon" aria-label="Undo" disabled={!history.undo.length || busy} onClick={() => void undo()}><Glyph name="undo" size={22} /></button>}
       {!touch && <button type="button" className="map-close debate-done" onClick={close}>Done</button>}
     </header>
     {problem && <p className="debate-problem" role="alert">{problem}<button type="button" aria-label="Dismiss" onClick={() => setProblem('')}>×</button></p>}
