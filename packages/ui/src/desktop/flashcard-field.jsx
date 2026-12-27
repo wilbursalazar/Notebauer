@@ -4,6 +4,8 @@ import React, { useEffect, useImperativeHandle, useRef } from 'react';
 import { defaultKeymap, history, historyKeymap, isolateHistory } from '@codemirror/commands';
 import { EditorState, Prec } from '@codemirror/state';
 import { Decoration, EditorView, keymap, placeholder, ViewPlugin } from '@codemirror/view';
+import { fallbackMenu } from '../shared/blocks-editor.mjs';
+import { spellingItems } from '../shared/spelling.mjs';
 import { BLANK, blankEdit } from './flashcard-text.js';
 
 const hidden = Decoration.replace({}), blank = Decoration.mark({ class: 'flash-blank' });
@@ -40,6 +42,11 @@ export const FlashcardField = React.forwardRef(function FlashcardField({ label, 
     const editor = view.current = new EditorView({ parent: parent.current, state: EditorState.create({ doc: initial, extensions: [
       history(), EditorView.lineWrapping, placeholder(hint ?? ''), blanks,
       EditorView.contentAttributes.of({ 'aria-label': label, spellcheck: 'true' }),
+      EditorView.domEventHandlers({ contextmenu(event, target) {
+        const spelling = spellingItems(event, target);
+        if (spelling.length) fallbackMenu(event, spelling);
+        return spelling.length > 0;
+      } }),
       // ⌘↩ saves the flashcard (the box listens); here it would add a line. ⇧⌘C hides words.
       Prec.highest(keymap.of([{ key: 'Mod-Enter', run: () => true }, { key: 'Mod-Shift-c', run: target => cloze ? hideWords(target) : true },
         { key: 'Tab', run: () => false }])),

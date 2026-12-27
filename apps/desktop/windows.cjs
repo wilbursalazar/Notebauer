@@ -103,6 +103,9 @@ function register(handle) {
     const window = windows.get(target);
     if (window && !window.isDestroyed()) window.destroy();
   });
+  handle('universal:learn-word', (event, word) => {
+    if (typeof word === 'string' && /^[\p{L}\p{M}'’]{1,64}$/u.test(word)) event.sender.session.addWordToSpellCheckerDictionary(word);
+  });
   handle('universal:window-title', async (event, label, title) => {
     if (!isMain(event)) throw new Error('This window belongs to the main workspace.');
     const window = windows.get(label);

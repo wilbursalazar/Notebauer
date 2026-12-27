@@ -1,5 +1,5 @@
 // Exposes the vault bridge to the shared interface; nothing else from Electron reaches the page.
-const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
 
 // Files dragged in from Finder: the preload reads their paths and tells the main process, which
 // moves only those; the page gets the paths and the drop point.
@@ -42,6 +42,9 @@ const windowLabel = process.argv.find(arg => arg.startsWith('--notebauer-window=
 contextBridge.exposeInMainWorld('notebauer', {
   universal: {
     windowLabel,
+    // The system's spelling checker: what a misspelled word could be, or null if it is spelled well.
+    spelling: word => (webFrame.isWordMisspelled(word) ? webFrame.getWordSuggestions(word) : null),
+    learnWord: word => request('universal:learn-word', word),
     // Windows: the main page hosts the shared core; other windows relay commands to it.
     openWindow: (label, options) => request('universal:window-open', label, options),
     focusWindow: label => request('universal:window-focus', label),

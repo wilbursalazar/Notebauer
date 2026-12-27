@@ -425,6 +425,8 @@ dialog .actions { justify-content: flex-end; margin-top: 7px; }
 :is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-line > :is(.nb-list-indent, .nb-list-prefix) { display: inline-block; text-indent: 0; white-space: pre; overflow: hidden; vertical-align: bottom; }
 :is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-line > .nb-list-indent { width: var(--nb-list-indent); }
 :is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-line > .nb-list-prefix { width: var(--nb-list-mark); }
+:is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-line:not(.nb-list-task) > .nb-list-prefix { display: inline-flex; }
+:is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-line .nb-list-gap { flex: 1; text-align: right; }
 /* A to-do: the checkbox (drawn over "- [ ]") is a fixed 1em plus .55em, and the space after it takes no room. */
 :is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-task .nb-todo-box { width: 1em; height: 1em; margin: 0 .55em 0 0; vertical-align: -.12em; }
 :is(#live-editor, .side-card-body) .nb-live-mode .cm-line.nb-list-task > .nb-list-prefix { width: 0; }

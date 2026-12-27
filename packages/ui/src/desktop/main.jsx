@@ -460,6 +460,7 @@ function Notebauer() {
       searchCards: query => invoke('quick_open', { query, cardsOnly: true, limit: 20 }),
       researchTools: () => chrome.current.researchTools,
       blockMenu: (event, items) => setBesideMenu({ x: event.clientX, y: event.clientY, items, trigger: event.currentTarget }),
+      blockCard: { available: () => Boolean(actions.current.canMakeCard?.()), run: (...args) => actions.current.cardFromChunk(...args) },
       onCloze: view => flashcardFromEditor(view, 'cloze', () => activeCard.current),
       selectionActions: selection => [
         ...(actions.current.canMakeCard?.() ? [{ title: 'Card', run: view => actions.current.cardFromPassage(view) }] : []),
@@ -2458,6 +2459,7 @@ function Notebauer() {
     passageActions,
     canMakeCard: () => Boolean(activeCard.current && !activeCard.current.external && !activeCard.current.manuscript),
     cardFromPassage,
+    cardFromChunk,
     selectionZotero(id, groupId) {
       if (busy) return;
       const group = sideGroups.find(group => group.id === groupId);
@@ -2465,7 +2467,7 @@ function Notebauer() {
       if (!entry || entry.external) return;
       setCitationRequest(citationTarget(id ? entry : null, group));
     },
-    passageContext(event, selection, trigger, clipboard) {
+    passageContext(event, selection, trigger, clipboard, spelling = []) {
       if (selection.picture) {
         if (busy || !canMakeFlashcards()) return false;
         const location = /[\s()]/.test(selection.picture) ? `<${selection.picture}>` : selection.picture;
@@ -2473,8 +2475,10 @@ function Notebauer() {
         return true;
       }
       const items = passageActions(selection);
-      if (busy || (!items.length && !activeCard.current?.id)) return false;
+      if (spelling.length && !selection.text) { showWorkspaceMenu(event, spelling, trigger); return !busy; }
+      if (busy || (!spelling.length && !items.length && !activeCard.current?.id)) return false;
       showWorkspaceMenu(event, [
+        ...(spelling.length ? [...spelling, '-'] : []),
         ...clipboard.map(([label, run]) => [label, () => run().catch(error => setStatus(String(error)))]),
         ...(!manuscriptOpen && activeCard.current && !activeCard.current.external && selection.text.trim()
           ? [['New Card from Selection', () => editor.current.flashcard(view => cardFromPassage(view))]] : []),
@@ -3653,6 +3657,27 @@ function Notebauer() {
       setStatus(`Created “${made.title}” in ${folderLabel(parentOf(made.id))}.`);
     });
     return true;
+  }
+
+  /** Turn Into ▸ Card: the chunk's words move to a card of their own; `leave` puts the link to it where they were. */
+  function cardFromChunk(chunk, note, leave, tab = null) {
+    void perform(async () => {
+      if (!tab) {
+        if (autosave.current.pending) await autosave.current.pending;
+        if (needsSave() && !(await persistCard(true))) return null;
+      }
+      const origin = tab ?? activeCard.current;
+      if (!origin?.id) { setStatus('Give this card a title first, then make a card from it.'); return null; }
+      const result = await invoke('create_card', { vaultKey: recovery.current.key, kind: chunk.quoted ? 'research' : 'quick',
+        text: passageCard(chunk.words, note, cardLink(origin.id, allCards), !chunk.quoted), folder: null });
+      if (!result) return null;
+      setVault(previous => previous && ({ ...previous, cards: [...previous.cards.filter(entry => entry.id !== result.card.id), result.card] }));
+      return result.card;
+    }).then(made => {
+      if (!made) return;
+      const left = leave(cardLink(made.id, [...allCards, made]));
+      setStatus(left ? `Moved to “${made.title}” in ${folderLabel(parentOf(made.id))}.` : `Created “${made.title}”. The note changed meanwhile, so its words were left in it too.`);
+    });
   }
 
   function collectPassage({ text, line }, kind) {

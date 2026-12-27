@@ -252,8 +252,56 @@ test('⌥↑ and ⌥↓ move whole passages, keep the selection, and stop at the
   const last = moveSelection(text, at('C\n'), at('C\n'), false)!;
   assert.equal(last.text, '# T\n\nA one\nA two\n\n> B[^1]\n\n- x\n- y\n\nC\n\n[^1]: Note\n', 'past a list whole, above the notes');
   assert.equal(moveSelection(last.text, last.anchor, last.head, false)!.text, last.text);
-  assert.equal(moveSelection(text, at('- x'), at('- x'), true), null, 'a list moves by its lines');
   assert.equal(moveSelection(text, at('Note'), at('Note'), true), null);
   assert.equal(moveSelection('P\n> Q\n\nR', 8, 8, true)!.text, 'P\n\nR\n\n> Q', 'blocks that touched do not run together');
   assert.equal(moveBlock(text, 1, 99).text, '# T\n\n> B[^1]\n\nC\n\n- x\n- y\n\nA one\nA two\n\n[^1]: Note\n', 'the end is above the notes');
+});
+
+test('⌥↑ and ⌥↓ in a list move the item with what is under it, and the numbers stay in order', () => {
+  // | is the caret, in and out.
+  const move = (marked: string, up: boolean) => {
+    const at = marked.indexOf('|'), text = marked.replace('|', '');
+    const moved = moveSelection(text, at, at, up);
+    return moved && moved.text.slice(0, moved.head) + '|' + moved.text.slice(moved.head);
+  };
+  assert.equal(move('1. a\n2. b|b\n3. c\n', true), '1. b|b\n2. a\n3. c\n');
+  assert.equal(move('1. a\n2. b|b\n3. c\n', false), '1. a\n2. c\n3. b|b\n');
+  assert.equal(move('4. a\n5. b|\n6. c\n', true), '4. b|\n5. a\n6. c\n', 'a list that starts at 4 still does');
+  assert.equal(move('1. a\n   - x\n2. b|\n', true), '1. b|\n2. a\n   - x\n', 'past the whole item above');
+  assert.equal(move('1. a|\n   1. x\n   2. y\n2. b\n', false), '1. b\n2. a|\n   1. x\n   2. y\n', 'with its own list, numbered as it was');
+  assert.equal(move('- a\n- b|\n', true), '- b|\n- a\n');
+  assert.equal(move('- a\n- b\n  - c|\n', true), '- a\n  - c|\n- b\n', 'a nested item joins the item above its own');
+  assert.equal(move('- b\n  - c|\n', true), '- b\n  - c|\n', 'nothing above to be nested in');
+  assert.equal(move('1. a\n1. b|\n1. c\n', true), '1. b|\n1. a\n1. c\n', 'a list written all in ones is left so');
+  assert.equal(move('9. a\n10. b|\n    - x\n', true), '9. b|\n    - x\n10. a\n');
+  assert.equal(move('9. a|\n   - x\n10. b\n', false), '9. b\n10. a|\n    - x\n', 'a longer number takes its nested lines along');
+  assert.equal(move('C\nD\n\n1. a|\n2. b\n', true), '1. a|\n\nC\nD\n\n1. b\n', 'out of the list, past the passage: what stays starts again');
+  assert.equal(move('1. a|\n\nC\n\n1. b\n', false), 'C\n\n1. a|\n2. b\n', 'and back in');
+  assert.equal(move('1. a\n2. b|\n\nC\n\nD\n', false), '1. a\n\nC\n\n1. b|\n\nD\n');
+  assert.equal(move('# T\n1. a|\n2. b\n', true), '# T\n1. a|\n2. b\n', 'not above the title');
+  assert.equal(move('1. a\n2. b|\n\n[^1]: Note\n', false), '1. a\n2. b|\n\n[^1]: Note\n', 'nor below the notes');
+  const both = moveSelection('1. a\n2. b\n3. c\n4. d\n', 8, 13, false)!;
+  assert.equal(both.text, '1. a\n2. d\n3. b\n4. c\n', 'all that are selected');
+});
+test('dragging an item, or Move Up in its menu, keeps the numbers in order', () => {
+  assert.equal(moveBlock('1. a\n2. b\n3. c\n', 2, 0).text, '1. c\n2. a\n3. b\n');
+  const edit = moveBlock('1. a\n2. b\n\nP\n', 0, 3);
+  assert.match(edit.text, /^1\. b\n/);
+});
+test('a chunk that becomes a card takes its words along and leaves its place in the note', async () => {
+  const { cardChunk } = await import('./blocks.ts');
+  const take = (text: string, index: number, anchor = -1, head = -1) => {
+    const chunk = cardChunk(text, index, anchor, head);
+    return chunk && [chunk.words, chunk.quoted, text.slice(0, chunk.from) + '[[X]]' + text.slice(chunk.to)];
+  };
+  assert.deepEqual(take('# T\n\nOne\ntwo\n\nEnd\n', 1), ['One\ntwo', false, '# T\n\n[[X]]\n\nEnd\n']);
+  assert.deepEqual(take('> Said[^1]\n\nEnd\n', 0), ['> Said[^1]', true, '[[X]]\n\nEnd\n']);
+  assert.deepEqual(take('1. a\n2. b\n   more\n   - x\n3. c\n', 1), ['b\nmore\n- x', false, '1. a\n2. [[X]]\n3. c\n'], 'a list item keeps its number in the note');
+  assert.deepEqual(take('- [x] do\n- y\n', 0), ['do', false, '- [x] [[X]]\n- y\n']);
+  assert.deepEqual(take('# T\n\n## A\n\nP\n\n### B\n\nQ\n\n## C\n', 1), ['## A\n\nP\n\n### B\n\nQ', false, '# T\n\n[[X]]\n\n## C\n'], 'a heading takes its section');
+  const two = 'One\n\nTwo\n\nThree\n';
+  assert.deepEqual(take(two, 1, 1, 7), ['One\n\nTwo', false, '[[X]]\n\nThree\n'], 'all that is selected');
+  assert.deepEqual(take(two, 2, 1, 7), ['Three', false, 'One\n\nTwo\n\n[[X]]\n'], 'unless the handle is on another');
+  assert.equal(take('# T\n\nOne\n', 0), null, 'the title is the card itself');
+  assert.equal(take('One\n\n[^1]: Note\n', 1), null, 'nor a footnote');
 });

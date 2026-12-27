@@ -271,6 +271,36 @@ export function turnInto(text: string, index: number, kind: BlockKind): BlockEdi
   return { text: text.slice(0, block.from) + markdown + text.slice(block.to), caret };
 }
 
+/**
+ * The words blocks[index] gives a card of its own, and the range a link to that card takes in their place: a list item
+ * keeps its marker, a heading takes its section along, and a selection that holds the block is taken whole.
+ * Null for the card's title and its footnotes.
+ */
+export function cardChunk(text: string, index: number, anchor = -1, head = -1): { from: number; to: number; words: string; quoted: boolean } | null {
+  const blocks = parseBlocks(text), notes = endNotes(text, blocks);
+  const block = blocks[index];
+  if (!block || (index === 0 && block.kind === 'heading1') || (notes >= 0 && index >= notes)) return null;
+  let first = index, last = subtreeEnd(blocks, index);
+  const low = Math.min(anchor, head), high = Math.max(anchor, head);
+  if (high > low) {
+    const chosen = blocks.flatMap((item, at) => (item.to > low && item.from < high ? [at] : []));
+    if (chosen.includes(index)) { first = Math.min(first, chosen[0]); last = Math.max(last, subtreeEnd(blocks, chosen.at(-1)!)); }
+  }
+  if (first === 0 && blocks[0].kind === 'heading1') first = 1;
+  if (first === index && last === index && block.kind.startsWith('heading')) {
+    const level = Number(block.kind.at(-1));
+    while (last + 1 < blocks.length && !(blocks[last + 1].kind.startsWith('heading') && Number(blocks[last + 1].kind.at(-1)) <= level)) last++;
+  }
+  if (notes >= 0) last = Math.min(last, notes - 1);
+  const { from } = blocks[first], { to } = blocks[last];
+  const words = text.slice(from, to);
+  const root = blocks[first];
+  if (!isListKind(root.kind) || subtreeEnd(blocks, first) < last) return { from, to, words, quoted: blocks.slice(first, last + 1).every(item => item.kind === 'quote') };
+  const marker = (TODO.exec(words) ?? LIST.exec(words))![0].length, inside = LIST.exec(words)![0].length;
+  const [line, ...rest] = words.slice(marker).split('\n');
+  return { from: from + marker, to, quoted: false, words: [line, ...rest.map(item => item.slice(Math.min(inside, item.length - item.trimStart().length)))].join('\n') };
+}
+
 /** The text range a block occupies together with one separator, so removing it leaves tidy spacing. */
 function removalRange(text: string, blocks: Block[], first: number, last: number): [number, number] {
   const from = blocks[first].from;
@@ -305,6 +335,12 @@ export function duplicateBlock(text: string, index: number): BlockEdit {
  * blocks.length puts it at the end. Moving onto itself or inside its own nested items changes nothing.
  */
 export function moveBlock(text: string, index: number, target: number): BlockEdit {
+  const moved = placeBlock(text, index, target);
+  const { text: result, place } = renumbered(text, moved.text);
+  return { text: result, caret: place(moved.caret) };
+}
+
+function placeBlock(text: string, index: number, target: number): BlockEdit {
   const blocks = parseBlocks(text);
   const last = subtreeEnd(blocks, index);
   // The end is above the footnotes, not below them.
@@ -342,9 +378,118 @@ function endNotes(text: string, blocks: Block[]): number {
   return first;
 }
 
+/** Moves list items first..last, each with what is nested in it, past the item above (or below); at the list's edge, past the passage there. */
+function moveItems(text: string, blocks: Block[], first: number, last: number, anchor: number, head: number, up: boolean) {
+  const same = { text, anchor, head };
+  const inList = (index: number) => index >= 0 && index < blocks.length && isListKind(blocks[index].kind);
+  const depth = Math.min(...blocks.slice(first, last + 1).map(block => block.depth));
+  while (inList(last + 1) && blocks[last + 1].depth > Math.min(depth, blocks[last].depth)) last++;
+  const chunk = [blocks[first].from, blocks[last].to];
+  let beside: number[], loose = false;
+  if (inList(up ? first - 1 : last + 1)) {
+    if (up) {
+      let other = first - 1;
+      while (inList(other - 1) && blocks[other].depth > depth) other--;
+      // The item it is nested in: above that, it needs another item to be nested in.
+      if (blocks[other].depth < depth && !inList(other - 1)) return same;
+      beside = [blocks[other].from, blocks[first - 1].to];
+    } else {
+      const other = last + 1;
+      beside = [blocks[other].from, blocks[blocks[other].depth < depth ? other : subtreeEnd(blocks, other)].to];
+    }
+  } else {
+    // Out of the list: past the whole passage beside it, with empty lines between them.
+    const other = up ? first - 1 : last + 1, notes = endNotes(text, blocks);
+    if (!blocks[other] || other === notes || (other === 0 && blocks[0].kind === 'heading1')) return same;
+    beside = [blocks[other].from, blocks[other].to];
+    loose = true;
+  }
+  const [a, b] = up ? [beside, chunk] : [chunk, beside];
+  const spaced = (between: string) => (!loose || !between.trim() && between.split('\n').length > 2 ? between : '\n\n');
+  const lower = text.slice(b[0], b[1]), gap = spaced(text.slice(a[1], b[0]));
+  // What was on either side of the two: the rest of the list, or another passage.
+  const before = a[0] > 0 && loose && !up && inList(first - 1) ? text.slice(0, blocks[first - 1].to) + '\n\n' : text.slice(0, a[0]);
+  const following = blocks[(up ? last : last + 1) + 1];
+  const after = loose && following ? (!up && isListKind(following.kind) ? '\n' : spaced(text.slice(b[1], following.from))) + text.slice(following.from) : text.slice(b[1]);
+  const moved = before + lower + gap + text.slice(a[0], a[1]) + after;
+  const shift = before.length - a[0] + (up ? a[0] - b[0] : lower.length + gap.length);
+  const { text: result, place } = renumbered(text, moved);
+  const at = (offset: number) => place(Math.max(chunk[0], Math.min(chunk[1], offset)) + shift);
+  return { text: result, anchor: at(anchor), head: at(head) };
+}
+
+interface ListGroup { items: { index: number; at: number; digits: string }[] }
+
+/** The numbered lists (and those nested in them) that touch from..to, and how far the lists reach. */
+function numberedLists(text: string, blocks: Block[], from: number, to: number): { groups: ListGroup[]; from: number; to: number } {
+  const groups: ListGroup[] = [];
+  let low = from, high = to;
+  for (let index = 0; index < blocks.length; index++) {
+    if (!isListKind(blocks[index].kind)) continue;
+    let end = index;
+    while (end + 1 < blocks.length && isListKind(blocks[end + 1].kind)) end++;
+    if (blocks[index].from <= to && blocks[end].to >= from) {
+      low = Math.min(low, blocks[index].from); high = Math.max(high, blocks[end].to);
+      const open = new Map<number, ListGroup>();
+      for (let item = index; item <= end; item++) {
+        const { depth } = blocks[item];
+        for (const deeper of [...open.keys()]) if (deeper > depth) open.delete(deeper);
+        const mark = /^([ \t]*)(\d{1,9})[.)]/.exec(text.slice(blocks[item].from, blocks[item].to));
+        if (!mark) { open.delete(depth); continue; }
+        if (!open.has(depth)) { const group = { items: [] }; open.set(depth, group); groups.push(group); }
+        open.get(depth)!.items.push({ index: item, at: blocks[item].from + mark[1].length, digits: mark[2] });
+      }
+    }
+    index = end;
+  }
+  return { groups, from: low, to: high };
+}
+
+/**
+ * `after` with the numbered lists that an item left or joined counted in order again. A list keeps the number it
+ * starts at, one whose numbers did not change is left as written, and `place` says where an offset went.
+ */
+function renumbered(before: string, after: string): { text: string; place: (offset: number) => number } {
+  if (before === after) return { text: after, place: offset => offset };
+  let start = 0, end = 0;
+  const shorter = Math.min(before.length, after.length);
+  while (start < shorter && before[start] === after[start]) start++;
+  while (end < shorter - start && before.at(-1 - end) === after.at(-1 - end)) end++;
+  const old = numberedLists(before, parseBlocks(before), start, before.length - end);
+  const blocks = parseBlocks(after);
+  const now = numberedLists(after, blocks, old.from, after.length - (before.length - old.to));
+  const numbers = (group: ListGroup) => group.items.map(item => item.digits).join();
+  const kept = new Set(old.groups.map(numbers));
+  const starts = old.groups.map(group => Number(group.items[0].digits));
+  const edits: { at: number; remove: number; insert: string }[] = [];
+  for (const group of now.groups) {
+    if (kept.has(numbers(group))) continue;
+    const least = Math.min(...group.items.map(item => Number(item.digits)));
+    const earlier = starts.filter(number => number <= least);
+    let number = earlier.length ? Math.max(...earlier) : least;
+    for (const { index, at, digits } of group.items) {
+      const insert = String(number++);
+      if (insert === digits) continue;
+      edits.push({ at, remove: digits.length, insert });
+      // A longer number moves the item's text along: the lines nested in it follow, or they would no longer be.
+      const wider = insert.length - digits.length;
+      if (wider <= 0) continue;
+      const until = blocks[subtreeEnd(blocks, index)].to;
+      for (let line = after.indexOf('\n', at) + 1; line > 0 && line <= until; line = after.indexOf('\n', line) + 1) {
+        if (/[ \t]/.test(after[line] ?? '')) edits.push({ at: line, remove: 0, insert: ' '.repeat(wider) });
+      }
+    }
+  }
+  edits.sort((a, b) => a.at - b.at);
+  let text = '', from = 0;
+  for (const edit of edits) { text += after.slice(from, edit.at) + edit.insert; from = edit.at + edit.remove; }
+  return { text: text + after.slice(from),
+    place: offset => edits.reduce((sum, edit) => (edit.at + edit.remove <= offset ? sum + edit.insert.length - edit.remove : sum), offset) };
+}
+
 /**
  * Moves the whole blocks the selection touches past the one above (or below), keeping the selection on them:
- * a passage goes where a line would. Null where lines should move instead (lists, tables, code, the notes);
+ * a passage goes where a line would, and a list item past the item beside it. Null where lines should move instead (tables, code, the notes);
  * the same text back when there is nowhere to go (the title and the end notes stay put).
  */
 export function moveSelection(text: string, anchor: number, head: number, up: boolean): { text: string; anchor: number; head: number } | null {
@@ -354,7 +499,8 @@ export function moveSelection(text: string, anchor: number, head: number, up: bo
   let last = blocks.filter(block => block.from < high || block.from === low).length - 1;
   if (first < 0 || last < first) return null;
   const chosen = blocks.slice(first, last + 1);
-  if (chosen.every(block => isListKind(block.kind)) || chosen.some(block => ['table', 'habits', 'code', 'math'].includes(block.kind))) return null;
+  if (chosen.every(block => isListKind(block.kind))) return moveItems(text, blocks, first, last, anchor, head, up);
+  if (chosen.some(block => ['table', 'habits', 'code', 'math'].includes(block.kind))) return null;
   const inList = (index: number) => isListKind(blocks[index]?.kind);
   while (inList(first) && inList(first - 1)) first--;
   while (inList(last) && inList(last + 1)) last++;

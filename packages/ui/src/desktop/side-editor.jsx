@@ -201,6 +201,15 @@ export default function SideEditor({ tab, group, active, busy, source, color = n
       linkTitle: target => actions.current.linkTitle?.(target) ?? null,
       customizeSelectionToolbar: true,
       selectionIcon: selectionGlyph,
+      blockCard: { available: () => Boolean(actions.current.cardFromChunk && !tab.external && !tab.manuscript),
+        run: (chunk, note, leave) => actions.current.cardFromChunk(chunk, note, leave, tab) },
+      // Beside, only a misspelled word has a menu of its own: its fixes, and the clipboard's.
+      selectionContext: (event, _selection, trigger, clipboard, spelling = []) => {
+        if (!spelling.length) return false;
+        event.preventDefault();
+        setBlockMenu({ x: event.clientX, y: event.clientY, trigger, items: [...spelling, ...(clipboard.length ? ['-', ...clipboard.map(([label, run]) => ({ label, run }))] : [])] });
+        return true;
+      },
       onCloze: view => flashcardFromEditor(view, 'cloze', () => tab),
       selectionActions: () => [...(actions.current.cardFromPassage && !tab.external && !tab.manuscript ? [{ title: 'Card', run: view => actions.current.cardFromPassage(view, tab, group) }] : []),
         ...(canMakeFlashcards() ? [{ title: 'Flashcard', run: view => flashcardFromEditor(view, 'basic', () => tab) }] : []),

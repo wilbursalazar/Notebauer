@@ -1243,6 +1243,52 @@ if (!process.versions.electron) {
       for (let i = 0; i < 60 && !blocksWanted.test(readFileSync(file, 'utf8')); i++) await wait(100);
       const listBlocksOK = blocksWanted.test(readFileSync(file, 'utf8'));
       if (!listBlocksOK) console.log('blocks:', JSON.stringify(readFileSync(file, 'utf8').slice(-160)));
+      // Written with real keys, then put back as it was: ⌘I ends the italics it began, ⌥↑ keeps a list's numbers in order, the
+      // caret before an item's first letter is drawn there from either side, a misspelled word offers its fix, and
+      // Turn Into ▸ Card moves a chunk to a card and leaves a link.
+      {
+        const kept = await run(`(() => { const view = document.querySelector('.cm-content').cmTile.view, text = view.state.doc.toString(), end = text.length;
+          view.focus(); view.dispatch({ changes: { from: end, insert: '\\n\\n1. Uno\\n2. Dos\\n\\nSmoke chunk I recieve\\n\\nSee ' } });
+          view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true }); return text; })()`);
+        const note = () => run("document.querySelector('.cm-content').cmTile.view.state.doc.toString()");
+        const tail = async () => (await note()).slice(kept.length);
+        const italic = async () => { page.sendInputEvent({ type: 'keyDown', keyCode: 'i', modifiers: ['meta'] }); page.sendInputEvent({ type: 'keyUp', keyCode: 'i', modifiers: ['meta'] }); await wait(80); };
+        await italic(); await page.insertText('Guard'); await italic(); await page.insertText(', on');
+        assert.match(await tail(), /See \*Guard\*, on$/, 'the key that began the italics ends them');
+        await run(`(() => { const view = document.querySelector('.cm-content').cmTile.view; view.dispatch({ selection: { anchor: view.state.doc.toString().lastIndexOf('Dos') } }); })()`);
+        await wait(150);
+        const [before, after] = await run(`(() => { const view = document.querySelector('.cm-content').cmTile.view, at = view.state.selection.main.head; return [view.coordsAtPos(at, -1).left, view.coordsAtPos(at, 1).left]; })()`);
+        assert.ok(Math.abs(before - after) < 1, `one place for the caret before an item, not ${before} and ${after}`);
+        for (const type of ['keyDown', 'keyUp']) page.sendInputEvent({ type, keyCode: 'Up', modifiers: ['alt'] });
+        await wait(150);
+        assert.match(await tail(), /^\n\n1\. Dos\n2\. Uno\n\n/, 'the numbers stay in order');
+        const point = word => run(`(() => { const view = document.querySelector('.cm-content').cmTile.view, at = view.state.doc.toString().lastIndexOf(${JSON.stringify(word)}) + 2, c = view.coordsAtPos(at); return [Math.round(c.left), Math.round((c.top + c.bottom) / 2)]; })()`);
+        const pick = (label, where = '[role=menuitem]') => run(`[...document.querySelectorAll('${where}')].find(e => e.textContent === ${JSON.stringify(label)}).click(); 0`);
+        if (process.platform === 'darwin') {
+          const [x, y] = await point('recieve');
+          for (const type of ['mouseDown', 'mouseUp']) page.sendInputEvent({ type, x, y, button: 'right', clickCount: 1 });
+          await waitFor('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "receive")', 'a fix for the misspelled word');
+          await pick('receive');
+          assert.match(await tail(), /Smoke chunk I receive\n/);
+        }
+        const [x, y] = await point('Smoke chunk');
+        page.sendInputEvent({ type: 'mouseMove', x, y });
+        await wait(150);
+        const at = await run('(() => { const box = document.querySelector(".nb-block-grip").getBoundingClientRect(); return [Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)]; })()');
+        for (const type of ['mouseDown', 'mouseUp']) page.sendInputEvent({ type, x: at[0], y: at[1], button: 'left', clickCount: 1 });
+        await waitFor('[...document.querySelectorAll("[role=menuitem]")].some(e => e.textContent === "Turn Into")', 'the block menu for Turn Into');
+        await pick('Turn Into');
+        await waitFor('[...document.querySelectorAll(".library-context-submenu [role=menuitem]")].some(e => e.textContent === "Card")', 'Card in Turn Into');
+        await pick('Card', '.library-context-submenu [role=menuitem]');
+        await waitFor("/\\n\\n\\[\\[Smoke chunk I rec[a-z]+\\]\\]\\n/.test(document.querySelector('.cm-content').cmTile.view.state.doc.toString())", 'a link where the chunk was');
+        const made = require('node:fs').readdirSync(path.join(vault, 'Quick')).filter(name => name.startsWith('Smoke chunk'));
+        assert.equal(made.length, 1);
+        assert.match(readFileSync(path.join(vault, 'Quick', made[0]), 'utf8'), /# Smoke chunk I rec[a-z]+\n\nFrom \[\[/);
+        rmSync(path.join(vault, 'Quick', made[0]));
+        const body = kept.slice(kept.indexOf('# '));
+        await run(`(() => { const view = document.querySelector('.cm-content').cmTile.view, text = view.state.doc.toString(), from = text.indexOf('# '); view.dispatch({ changes: { from, to: text.length, insert: ${JSON.stringify(body)} } }); })()`);
+        for (let i = 0; i < 60 && !blocksWanted.test(readFileSync(file, 'utf8')); i++) await wait(100);
+      }
       // A table from "/" opens with the caret in its first heading; typing there and Tab writes the
       // Markdown table. An equation is drawn by Typst (no error) and its source stays in the file.
       await run(`(() => { const view = document.querySelector('.cm-content').cmTile.view; view.focus(); view.dispatch({ selection: { anchor: view.state.doc.length } }); })()`);

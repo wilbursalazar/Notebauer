@@ -14,9 +14,10 @@ import { Decoration, EditorView, keymap, ViewPlugin, WidgetType } from '@codemir
 
 import {
   calloutFold, setCalloutFold,
-  addHabit, bodyStart, calloutTitle as calloutName, addTableColumn, addTableRow, alignTableColumn, blockAt, parseTable, removeTableColumn, removeTableRow, setTableCell, blockTemplate, deleteBlock, duplicateBlock, HABIT_DAYS, insertBlock, moveBlock, moveSelection, parseBlocks,
+  addHabit, bodyStart, cardChunk, calloutTitle as calloutName, addTableColumn, addTableRow, alignTableColumn, blockAt, parseTable, removeTableColumn, removeTableRow, setTableCell, blockTemplate, deleteBlock, duplicateBlock, HABIT_DAYS, insertBlock, moveBlock, moveSelection, parseBlocks,
   parseHabitTable, removeHabit, renameHabit, subtreeEnd, toggleHabit, toggleTodo, turnInto, TURNABLE,
 } from '@notebauer/core/blocks.ts';
+import { wordsNow } from './spelling.mjs';
 
 export const BLOCK_CHOICES = [
   { kind: 'paragraph', label: 'Text', keywords: 'text paragraph plain', icon: 'T', section: 'Basic', description: 'Plain writing' },
@@ -268,6 +269,21 @@ function button(className, label, text) {
   return element;
 }
 
+/** Turn Into ▸ Card: the block (or the selection that holds it) becomes a card, and a link to it stays here. */
+function turnIntoCard(view, index) {
+  const text = view.state.doc.toString(), { anchor, head } = view.state.selection.main;
+  const chunk = cardChunk(text, index, anchor, head);
+  if (!chunk?.words.trim()) return null;
+  return () => cardMakers.get(view).run(chunk, text, link => {
+    const from = wordsNow(view.state, text, chunk.from, text.slice(chunk.from, chunk.to));
+    if (from < 0) return false;
+    view.dispatch({ changes: { from, to: from + chunk.to - chunk.from, insert: link }, selection: { anchor: from + link.length },
+      annotations: isolateHistory.of('full'), userEvent: 'input' });
+    view.focus();
+    return true;
+  });
+}
+
 function menuItems(view, index) {
   const text = view.state.doc.toString();
   const blocks = parseBlocks(text);
@@ -275,9 +291,10 @@ function menuItems(view, index) {
   if (!block) return [];
   const last = subtreeEnd(blocks, index);
   const turnable = TURNABLE.includes(block.kind) || ['heading4', 'heading5', 'heading6', 'math', 'divider'].includes(block.kind);
+  const card = cardMakers.get(view)?.available() ? turnIntoCard(view, index) : null;
   const items = [
-    { label: 'Turn Into', disabled: !turnable, children: TURNABLE.filter(kind => kind !== block.kind)
-      .map(kind => ({ label: LABELS[kind], run: () => apply(view, turnInto(view.state.doc.toString(), index, kind)) })) },
+    { label: 'Turn Into', disabled: !turnable && !card, children: (turnable ? TURNABLE : []).filter(kind => kind !== block.kind)
+      .map(kind => ({ label: LABELS[kind], run: () => apply(view, turnInto(view.state.doc.toString(), index, kind)) })).concat(card ? { label: 'Card', run: card } : []) },
     { label: 'Duplicate', run: () => apply(view, duplicateBlock(view.state.doc.toString(), index)) },
     { label: 'Move Up', disabled: index === 0, run: () => apply(view, moveBlock(view.state.doc.toString(), index, index - 1)) },
     { label: 'Move Down', disabled: last + 1 >= blocks.length, run: () => apply(view, moveBlock(view.state.doc.toString(), index, subtreeEnd(blocks, last + 1) + 1)) },
@@ -289,7 +306,7 @@ function menuItems(view, index) {
 }
 
 /** A small DOM menu for editors whose page supplies no menu of its own (side editors, mobile). */
-function fallbackMenu(event, items) {
+export function fallbackMenu(event, items) {
   document.querySelector('.nb-block-menu')?.remove();
   const menu = document.createElement('div');
   menu.className = 'nb-block-menu';
@@ -740,6 +757,7 @@ let pendingCell = null;
 const diagramOpeners = new WeakMap();
 /** Each editor's Quote a Card box (blocks({ quoteCard: { available, open } })); "/" offers Card while it is available. */
 const cardQuoters = new WeakMap();
+const cardMakers = new WeakMap();
 /** Each editor's way to pick an image (set by blocks({ pickImage })); without one "/" offers no Image. */
 const imagePickers = new WeakMap();
 
@@ -1264,10 +1282,11 @@ export function leaveEmptyItem(view) {
 }
 
 /** The block layer for the live mode. blockMenu(event, items) shows the page's own menu, if any. */
-export function blocks({ links, blockMenu, renderMath, loadImage, pickImage, openDiagram, quoteCard } = {}) {
+export function blocks({ links, blockMenu, renderMath, loadImage, pickImage, openDiagram, quoteCard, blockCard } = {}) {
   const picker = pickImage ? [ViewPlugin.define(view => { imagePickers.set(view, pickImage); return { destroy: () => imagePickers.delete(view) }; })] : [];
   if (openDiagram) picker.push(ViewPlugin.define(view => { diagramOpeners.set(view, openDiagram); return { destroy: () => diagramOpeners.delete(view) }; }));
   if (quoteCard) picker.push(ViewPlugin.define(view => { cardQuoters.set(view, quoteCard); return { destroy: () => cardQuoters.delete(view) }; }));
+  if (blockCard) picker.push(ViewPlugin.define(view => { cardMakers.set(view, blockCard); return { destroy: () => cardMakers.delete(view) }; }));
   return [Prec.high(keymap.of([{ key: 'Enter', run: leaveEmptyItem }, { key: 'Backspace', run: removeTodoMarker },
     { key: 'Alt-ArrowUp', run: moveBlocks(true) }, { key: 'Alt-ArrowDown', run: moveBlocks(false) }])), caretAfterCheckbox, blockHandles(blockMenu), lineMarks, gridBlocks(blockMenu, links), foldedBlocks, ...picker,
     ...(renderMath ? [mathBlocks(renderMath)] : []), ...(loadImage ? [imageBlocks(loadImage)] : [])];

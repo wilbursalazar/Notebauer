@@ -6,6 +6,7 @@ import { Compartment, EditorSelection, EditorState, Facet, Prec, RangeSet, State
 import { Decoration, EditorView, keymap, scrollPastEnd, showTooltip, tooltips, ViewPlugin, WidgetType } from '@codemirror/view';
 import { noteDefinition, noteNumbers, notesCited, notesStart, tidyNotes } from './note-numbers.mjs';
 import { blockOptionParts, blocks, slashCompletion } from './blocks-editor.mjs';
+import { spellingItems } from './spelling.mjs';
 import { foundField, matchAt, setFound, textMatches } from './text-find.mjs';
 import { readSelectionToolbar, selectionToolbarItems, SELECTION_TOOLBAR_KEY } from './selection-toolbar.mjs';
 
@@ -73,6 +74,7 @@ const frontBlock = Decoration.replace({ block: true });
 const metadataVisible = Facet.define({ combine: values => values.includes(true) });
 const listMarker = Decoration.mark({ class: 'nb-list-marker' });
 const listPrefix = Decoration.mark({ class: 'nb-list-prefix' });
+const listGap = Decoration.mark({ class: 'nb-list-gap' });
 const listIndent = Decoration.mark({ class: 'nb-list-indent' });
 const listLines = new Map();
 const listLine = (columns, marker, task = false) => {
@@ -325,6 +327,9 @@ function createDecorations(view, active) {
           // so wrapped lines align with the item's text whatever the font.
           if (lead) ranges.push(listIndent.range(line.from, from));
           ranges.push(listPrefix.range(from, to + after + task));
+          // The room left after the marker lies before its space, so the caret stands at the item's first letter
+          // whichever side it came from.
+          if (after && !task) ranges.push(listGap.range(to, to + after));
         }
       }
       if (name === 'Paragraph' && node.node.parent?.name === 'Document') {
@@ -434,16 +439,65 @@ const protectMetadata = EditorState.changeFilter.of(transaction => {
   transaction.changes.iterChangedRanges(from => { if (from < start) touchesMetadata = true; });
   return !touchesMetadata;
 });
-const liveMode = options => [titlePlaceholder, tidyEndNotes, liveDecorations, blocks(options), keymap.of(markdownKeymap), EditorView.editorAttributes.of({ class: 'nb-live-mode' })];
+const liveMode = options => [titlePlaceholder, tidyEndNotes, tidyMarks, liveDecorations, blocks(options), keymap.of(markdownKeymap), EditorView.editorAttributes.of({ class: 'nb-live-mode' })];
 const sourceMode = [
   EditorView.editorAttributes.of({ class: 'nb-source-mode' }),
   EditorView.contentAttributes.of({ autocorrect: 'off', spellcheck: 'false', writingsuggestions: 'false' }),
 ];
 
+// The marks a format key has just put around the caret, for as long as the caret stays between them.
+const markPair = StateEffect.define();
+const openPair = StateField.define({
+  create: () => null,
+  update(pair, transaction) {
+    for (const effect of transaction.effects) if (effect.is(markPair)) return effect.value;
+    if (!pair) return null;
+    const from = transaction.changes.mapPos(pair.from, -1), to = transaction.changes.mapPos(pair.to, 1);
+    const { head } = transaction.newSelection.main;
+    return head < from || head >= to + pair.close.length ? null : { from, to, close: pair.close };
+  },
+});
+/** Marks closed on a space ("*Guard, *") are no marks at all in Markdown: the space goes outside as the caret leaves. */
+export const tidyMarks = [openPair, EditorState.transactionFilter.of(transaction => {
+  const pair = transaction.startState.field(openPair);
+  if (!pair || transaction.docChanged || !transaction.selection) return transaction;
+  const { from, to, close } = pair, { head, empty } = transaction.selection.main;
+  if (!empty || (head >= from && head < to + close.length)) return transaction;
+  const { doc } = transaction.startState;
+  const inner = doc.sliceString(from, to), words = inner.trimEnd();
+  if (!words || words === inner || doc.sliceString(to, to + close.length) !== close) return transaction;
+  return [transaction, { changes: { from: from + words.length, to: to + close.length, insert: close + inner.slice(words.length) }, sequential: true }];
+})];
+
+/** Whether the caret stands at the end of words between `open` and `close`, so that their key ends them rather than starts anew. */
+function atMarkEnd(state, position, open, close) {
+  const line = state.doc.lineAt(position);
+  const before = line.text.slice(0, position - line.from), after = line.text.slice(position - line.from);
+  if (!after.startsWith(close) || before.endsWith(open)) return false;
+  if (open !== close) return before.lastIndexOf(open) > before.lastIndexOf(close);
+  if (!/^\*+$/.test(open)) return before.split(open).length % 2 === 0;
+  // * and ** share their sign: read what is open so far, and which of the two the signs after the caret close.
+  let italic = false, bold = false;
+  for (const [run] of before.replace(/^\s*\*(?=\s)/, '').matchAll(/\*+/g)) {
+    if (run.length % 2) italic = !italic;
+    if (run.length % 4 > 1) bold = !bold;
+  }
+  const run = /^\*+/.exec(after)[0].length;
+  return open.length === 1 ? italic && run % 2 === 1 : bold && run >= 2;
+}
+
 function wrap(open, close = open) {
   return view => {
     if (view.state.readOnly || view.composing) return false;
     const { state } = view;
+    const caret = state.selection.main;
+    if (caret.empty && state.selection.ranges.length === 1 && atMarkEnd(state, caret.head, open, close)) {
+      const line = state.doc.lineAt(caret.head), before = state.sliceDoc(line.from, caret.head);
+      const space = before.length - before.trimEnd().length;
+      view.dispatch({ changes: space ? { from: caret.head - space, to: caret.head + close.length, insert: close + before.slice(-space) } : [],
+        selection: { anchor: caret.head + close.length }, effects: markPair.of(null), scrollIntoView: true, userEvent: 'input.format' });
+      return true;
+    }
     const edit = state.changeByRange(range => {
       // Markers go inside spaces at the edges of a selection (a double-click or a drag often takes them):
       // " 3 + 4 " becomes " $3 + 4$ ", since "$ 3 + 4 $" isn't math (nor "** a **" bold).
@@ -464,7 +518,10 @@ function wrap(open, close = open) {
       }
       return { changes: { from, to, insert: open + selected + close }, range: positioned(from + open.length, to + open.length) };
     });
-    view.dispatch({ ...edit, annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.format' });
+    const inside = edit.selection.main.head;
+    const begun = caret.empty && state.selection.ranges.length === 1 && edit.changes.newLength > state.doc.length && !/\n/.test(open);
+    view.dispatch({ ...edit, effects: begun ? [edit.effects ?? [], markPair.of({ from: inside, to: inside, close })].flat() : edit.effects,
+      annotations: isolateHistory.of('full'), scrollIntoView: true, userEvent: 'input.format' });
     return true;
   };
 }
@@ -745,8 +802,8 @@ const keepTypedWords = Prec.highest(EditorView.domEventHandlers({
 }));
 
 export function create(parent, { nonce, changed, follow, candidates, searchCards, linkTitle, initialSource = false, selectionActions, selectionContext, onCloze, onSelectionLine, onCaret, onFolds,
-  customizeSelectionToolbar = false, selectionIcon, blockMenu, renderMath, loadImage, pickImage, openDiagram, quoteCard, researchTools, nativeTyping = false }) {
-  const live = liveMode({ links: { follow, candidates, linkTitle }, blockMenu, renderMath, loadImage, pickImage, openDiagram, quoteCard });
+  customizeSelectionToolbar = false, selectionIcon, blockMenu, renderMath, loadImage, pickImage, openDiagram, quoteCard, blockCard, researchTools, nativeTyping = false }) {
+  const live = liveMode({ links: { follow, candidates, linkTitle }, blockMenu, renderMath, loadImage, pickImage, openDiagram, quoteCard, blockCard });
   const mode = new Compartment();
   const editable = new Compartment();
   const metadata = new Compartment();
@@ -791,9 +848,12 @@ export function create(parent, { nonce, changed, follow, candidates, searchCards
         const figure = event.target.closest?.('.nb-image-block[data-location]');
         if (figure && selectionContext) return selectionContext(event, { text: '', picture: figure.dataset.location }, view.contentDOM, []);
         const { from, to, empty } = view.state.selection.main;
-        if (!selectionContext || empty || view.state.readOnly) return false;
+        if (!selectionContext || view.state.readOnly) return false;
         const pos = view.posAtCoords({ x: event.clientX, y: event.clientY });
-        if (pos != null && (pos < from || pos > to)) return false;
+        const spelling = spellingItems(event, view);
+        if (empty || (pos != null && (pos < from || pos > to))) {
+          return spelling.length ? selectionContext(event, { text: '', line: view.state.doc.lineAt(pos).number }, view.contentDOM, [], spelling) : false;
+        }
         const selection = { text: view.state.sliceDoc(from, to), line: view.state.doc.lineAt(from).number };
         const copy = async (cut = false) => {
           const doc = view.state.doc;
@@ -813,7 +873,7 @@ export function create(parent, { nonce, changed, follow, candidates, searchCards
         };
         return selectionContext(event, selection, view.contentDOM, [
           ['Cut', () => copy(true)], ['Copy', copy], ['Paste', paste],
-        ]);
+        ], spelling);
       },
     }),
     // Before CodeMirror's own ⇧⌘K, which deletes the line.

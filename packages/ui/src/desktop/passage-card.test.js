@@ -25,3 +25,12 @@ test('titles are plain words', () => {
   assert.equal(passageTitle('> **Bold** [link](x) and [[Card|name]][^2], more words follow here and on'), 'Bold link and name, more words follow here…');
   assert.equal(passageTitle('![](a.png)'), 'Passage');
 });
+
+test('the writer’s own words become a card unquoted, with their notes', () => {
+  const note = '# N\n\nFirst thing is this, and it goes on for more[^a].\n\n[^a]: Alpha.\n';
+  assert.equal(passageCard('First thing is this, and it goes on for more[^a].', note, '[[N]]', true),
+    '# First thing is this, and it goes on…\n\nFirst thing is this, and it goes on for more[^a].\n\nFrom [[N]]\n\n[^a]: Alpha.\n');
+  assert.equal(passageCard('Buy milk', note, '[[N]]', true), '# Buy milk\n\nFrom [[N]]\n');
+  assert.equal(passageCard('Two\n- nested', note, '[[N]]', true), '# Two\n\n- nested\n\nFrom [[N]]\n');
+  assert.equal(passageCard('## A part\n\nWords.', note, '[[N]]', true), '# A part\n\nWords.\n\nFrom [[N]]\n');
+});
