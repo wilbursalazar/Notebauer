@@ -1,7 +1,7 @@
 // Writes every Notebauer icon from one picture, design/icon/notebauer-icon.svg, so none is ever left behind.
 // Needs rsvg-convert, ffmpeg and (on a Mac) iconutil. Run: node design/icon/make-icons.mjs [path to notebauer-site]
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -47,6 +47,25 @@ for (const size of [16, 32, 128, 256, 512]) for (const scale of [1, 2]) {
   png(mac(zoomFor(size * scale)), path.join(set, `icon_${size}x${size}${scale === 2 ? '@2x' : ''}.png`), size * scale);
 }
 execFileSync('iconutil', ['-c', 'icns', set, '-o', desktop + 'build-resources/icon.icns']);
+// macOS 26 turns a plain icon to glass, with shiny edges and a see-through mallet. This one is in layers with the glass
+// off, so the mallet stays flat; an older Mac uses icon.icns above. Needs Xcode 26 or later; without it, the last one stays.
+{
+  const layered = path.join(temp, 'Notebauer.icon'), out = path.join(temp, 'layered');
+  mkdirSync(path.join(layered, 'Assets'), { recursive: true });
+  mkdirSync(out);
+  const colour = hex => `srgb:${[1, 3, 5].map(at => (parseInt(hex.slice(at, at + 2), 16) / 255).toFixed(5)).join(',')},1.00000`;
+  writeFileSync(path.join(layered, 'Assets/mallet.svg'), `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">${placed(1024)}</svg>`);
+  writeFileSync(path.join(layered, 'icon.json'), JSON.stringify({
+    fill: { 'linear-gradient': [...paper.matchAll(/stop-color="(#\w{6})"/g)].map(([, hex]) => colour(hex)), orientation: { start: { x: .5, y: 0 }, stop: { x: .5, y: 1 } } },
+    groups: [{ layers: [{ glass: false, 'image-name': 'mallet.svg', name: 'mallet' }], shadow: { kind: 'none', opacity: 0 }, specular: false, translucency: { enabled: false, value: 0 } }],
+    'supported-platforms': { squares: ['macOS'] },
+  }));
+  try {
+    execFileSync('xcrun', ['actool', layered, '--compile', out, '--app-icon', 'Notebauer', '--platform', 'macosx', '--target-device', 'mac',
+      '--minimum-deployment-target', '26.0', '--output-partial-info-plist', path.join(temp, 'p.plist'), '--errors', '--warnings'], { stdio: 'pipe' });
+    copyFileSync(path.join(out, 'Assets.car'), desktop + 'build-resources/Assets.car');
+  } catch (error) { console.warn(`The flat icon for macOS 26 was not rewritten: ${error.message}`); }
+}
 for (const browser of ['chromium', 'firefox']) for (const size of [16, 32, 48, 128]) {
   png(rounded(zoomFor(size)), `${desktop}browser-clipper/${browser}/icon${size}.png`, size);
 }

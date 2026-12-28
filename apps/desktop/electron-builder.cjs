@@ -34,10 +34,11 @@ module.exports = {
     target: [{ target: 'dmg', arch: ['arm64', 'x64'] }, { target: 'zip', arch: ['arm64', 'x64'] }],
     category: 'public.app-category.productivity',
     icon: 'build-resources/icon.icns',
+    extraResources: [{ from: 'build-resources/Assets.car', to: 'Assets.car' }], // the same icon for macOS 26, without its glass effect
     artifactName: 'Notebauer-${version}-mac-${arch}.${ext}',
     identity: '-', // ad-hoc, so Apple silicon runs it
     hardenedRuntime: false,
-    extendInfo: { NSHumanReadableCopyright: 'Free software under the GNU GPL v3 or later' },
+    extendInfo: { CFBundleIconName: 'Notebauer', NSHumanReadableCopyright: 'Free software under the GNU GPL v3 or later' },
   },
   // Open With ▸ notebauer for Markdown and HTML, never the default app for them.
   fileAssociations: [
