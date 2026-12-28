@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const site = process.argv[2];
 // The mallet alone, as the picture has it: about its own middle, before it is placed in the square.
 const drawing = readFileSync(new URL('notebauer-icon.svg', import.meta.url), 'utf8');
-const paper = /<linearGradient[\s\S]*?<\/linearGradient>/.exec(drawing)[0];
+const ground = /<rect width="1024"[^>]*fill="(#\w+)"/.exec(drawing)[1];
 const placing = /<g transform="translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\) rotate\(45\)">([\s\S]*?)<\/g>/.exec(drawing);
 const temp = mkdtempSync(path.join(tmpdir(), 'nb-icons-'));
 
@@ -19,15 +19,15 @@ const placed = (size, zoom = 1) => {
   const [, x, y, scale, mallet] = placing;
   return `<g transform="scale(${size / 1024}) translate(512 512) scale(${zoom}) translate(${x - 512} ${y - 512}) scale(${scale}) rotate(45)">${mallet}</g>`;
 };
-/** The rounded paper tile, `size` across, at x, y. */
-const tile = (x, y, size, zoom) => `<g transform="translate(${x} ${y})"><rect width="${size}" height="${size}" rx="${size * .2246}" fill="url(#paper)"/>${placed(size, zoom)}</g>`;
-const svg = (w, h, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}"><defs>${paper}</defs>${body}</svg>`;
+/** The rounded tile, `size` across, at x, y. */
+const tile = (x, y, size, zoom) => `<g transform="translate(${x} ${y})"><rect width="${size}" height="${size}" rx="${size * .2246}" fill="${ground}"/>${placed(size, zoom)}</g>`;
+const svg = (w, h, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${body}</svg>`;
 
-const full = zoom => svg(1024, 1024, `<rect width="1024" height="1024" fill="url(#paper)"/>${placed(1024, zoom)}`);
+const full = zoom => svg(1024, 1024, `<rect width="1024" height="1024" fill="${ground}"/>${placed(1024, zoom)}`);
 const rounded = zoom => svg(1024, 1024, tile(0, 0, 1024, zoom));
 const mac = zoom => svg(1024, 1024, tile(100, 100, 824, zoom)); // Apple's margin around the tile
-const round = svg(1024, 1024, `<circle cx="512" cy="512" r="512" fill="url(#paper)"/>${placed(1024, .94)}`);
-const foreground = svg(1024, 1024, `<rect width="1024" height="1024" fill="url(#paper)"/>${placed(1024, .72)}`); // inside Android's safe zone
+const round = svg(1024, 1024, `<circle cx="512" cy="512" r="512" fill="${ground}"/>${placed(1024, .94)}`);
+const foreground = svg(1024, 1024, `<rect width="1024" height="1024" fill="${ground}"/>${placed(1024, .72)}`); // inside Android's safe zone
 const splash = (w, h) => { const size = Math.min(w, h) * .3; return svg(w, h, `<rect width="${w}" height="${h}" fill="#fff"/>${tile((w - size) / 2, (h - size) / 2, size)}`); };
 
 function png(source, out, width, height = width, opaque = false) {
@@ -70,7 +70,7 @@ for (const [density, w, h] of [['mdpi', 480, 320], ['hdpi', 800, 480], ['xhdpi',
 png(splash(480, 320), res + 'drawable/splash.png', 480, 320);
 writeFileSync(res + 'values/ic_launcher_background.xml', `<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#E7E0D4</color>
+    <color name="ic_launcher_background">${ground}</color>
 </resources>`);
 
 if (site) {
@@ -81,7 +81,7 @@ if (site) {
   png(rounded(), brand + 'app-icon.png', 256);
   png(rounded(), brand + 'app-icon-256.png', 256);
   png(rounded(), brand + 'app-icon@2x.png', 512);
-  const picture = zoom => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Notebauer"><title>Notebauer</title><defs>${paper}</defs>${tile(0, 0, 1024, zoom)}</svg>\n`;
+  const picture = zoom => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="Notebauer"><title>Notebauer</title>${tile(0, 0, 1024, zoom)}</svg>\n`;
   writeFileSync(path.join(site, 'favicon.svg'), picture(1.06));
   writeFileSync(brand + 'app-icon.svg', picture(1));
   writeFileSync(brand + 'mark.svg', picture(1));
