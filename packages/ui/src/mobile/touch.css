@@ -4,13 +4,13 @@
 .m-app :is(.flash-view, .flash-box, .source-dialog) :is(input, select, textarea) { font-size: 16px !important; }
 
 /* Exposition: the Mac's list with 44-point rows. */
-.m-expositions .expo-list { padding: 0 0 40px; }
+.m-expositions .expo-list { --expo-fold: 26px; --expo-lead: 20px; --expo-gap: 10px; padding: 0 0 40px; }
 .m-expositions .expo-heading { margin: 14px 8px 2px 18px; font-size: 13px; }
 .m-expositions .expo-heading button { width: 44px; height: 40px; color: var(--m-accent); }
 .m-expositions .expo-heading button svg { width: 20px; height: 20px; }
-.m-expositions .expo-row { height: 46px; margin: 0 8px; border-radius: 10px; font-size: 17px; gap: 10px; -webkit-touch-callout: none; }
-.m-expositions .expo-disclosure { width: 26px; height: 40px; }
-.m-expositions .expo-number { width: 20px; font-size: 14px; }
+.m-expositions .expo-row { height: 46px; margin: 0 8px; border-radius: 10px; font-size: 17px; -webkit-touch-callout: none; }
+.m-expositions .expo-disclosure { height: 40px; }
+.m-expositions .expo-number { font-size: 14px; }
 .m-expositions .expo-meta { font-size: 14px; }
 .m-expositions .expo-add button { height: 42px; font-size: 16px; color: var(--m-accent); }
 .m-expositions .expo-hint { margin-left: 18px; font-size: 14px; }

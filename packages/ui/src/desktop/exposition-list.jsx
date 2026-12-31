@@ -13,9 +13,9 @@ import './exposition-list.css';
 
 const titleOrder = new Intl.Collator(undefined, { numeric: true });
 
-function Row({ depth = 0, icon, name, meta, active, expanded, onToggle, onOpen, onMenu, busy, label }) {
+function Row({ chapter, icon, name, meta, metaTitle, active, expanded, onToggle, onOpen, onMenu, busy, label }) {
   return <li role="treeitem" aria-selected={active || undefined} aria-expanded={expanded} aria-label={label ?? name}
-    className="expo-row" style={{ '--depth': depth }} tabIndex={0}
+    className="expo-row" data-chapter={chapter || undefined} tabIndex={0}
     onClick={busy ? undefined : onOpen}
     onKeyDown={event => { if (!busy && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onOpen?.(); } }}
     onContextMenu={onMenu}>
@@ -24,7 +24,7 @@ function Row({ depth = 0, icon, name, meta, active, expanded, onToggle, onOpen, 
       : <span className="expo-disclosure" aria-hidden="true" />}
     {icon}
     <span className="expo-name">{name}</span>
-    {meta != null && <span className="expo-meta">{meta}</span>}
+    {meta != null && <span className="expo-meta" title={metaTitle}>{meta}</span>}
   </li>;
 }
 
@@ -51,7 +51,7 @@ export async function chapterOrder(vaultKey, book, entries) {
   return { ids: children.size ? await expand(book) : [], orders };
 }
 
-function Chapters({ book, vaultKey, revision, entries, active, busy, open, menu, newChapter, saveOrder }) {
+function Chapters({ book, vaultKey, revision, entries, draft, active, busy, open, menu, newChapter, saveOrder }) {
   const [snapshot, setSnapshot] = useState(null);
   const paths = JSON.stringify(entries.map(entry => entry.id));
   useEffect(() => {
@@ -75,12 +75,15 @@ function Chapters({ book, vaultKey, revision, entries, active, busy, open, menu,
   };
   return <>
     {snapshot?.error && <li role="alert">{snapshot.error}</li>}
-    {ids.map((id, index) => <Row key={id} depth={1} active={id === active} busy={busy}
+    {ids.map((id, index) => <Row key={id} chapter active={id === active} busy={busy}
       icon={<span className="expo-number">{index + 1}</span>} name={manuscriptName(id)} label={`Chapter ${index + 1}: ${manuscriptName(id)}`}
       onOpen={() => open(byId.get(id))}
       onMenu={event => chapterMenu(event, id)} />)}
-    <li className="expo-add" style={{ '--depth': 1 }}>
-      <button type="button" disabled={busy} onClick={() => newChapter(book)}><Glyph name="plus" size={11} />New Chapter</button>
+    {/* A chapter not saved yet is already the next one, where it will be once it is (Wilbur, 30 Dec). */}
+    {draft && <Row chapter active busy={busy} icon={<span className="expo-number">{ids.length + 1}</span>} name={draft.title || 'Untitled'} meta="Unsaved"
+      label={`Chapter ${ids.length + 1}: ${draft.title || 'Untitled'}`} />}
+    <li className="expo-add">
+      <button type="button" disabled={busy} onClick={() => newChapter(book)}><span className="expo-plus"><Glyph name="plus" size={11} /></span>New Chapter</button>
     </li>
   </>;
 }
@@ -106,7 +109,8 @@ export default function ExpositionList({ root, folders, manuscripts, draft, acti
   const [opened, setOpened] = useState(() => {
     try { return new Set(JSON.parse(localStorage.getItem(storageKey) ?? '[]')); } catch { return new Set(); }
   });
-  const activeBook = (active && books.find(book => active.startsWith(book + '/'))) || (draft?.draftFolder && chapters.has(draft.draftFolder) ? draft.draftFolder : null);
+  const draftInBook = draft?.draftFolder ? books.find(book => `${draft.draftFolder}/`.startsWith(`${book}/`)) ?? null : null;
+  const activeBook = (active && books.find(book => active.startsWith(book + '/'))) || draftInBook;
   // The manuscript you are writing in is always opened out, so you can see where you are.
   useEffect(() => {
     if (activeBook && !opened.has(activeBook)) setOpened(previous => new Set([...previous, activeBook]));
@@ -117,10 +121,6 @@ export default function ExpositionList({ root, folders, manuscripts, draft, acti
     if (next.has(book)) next.delete(book); else next.add(book);
     return next;
   });
-
-  const draftRow = draft && <Row key="draft" depth={0} active busy={busy} name={draft.title || 'Untitled'} meta="Unsaved"
-    icon={<Glyph name="exposition" size={15} className="expo-icon" />} />;
-  const draftInBook = draft?.draftFolder && chapters.has(draft.draftFolder) ? draft.draftFolder : null;
 
   if (!books.length && !documents.length && !draft) return <div className="expo-empty">
     <p>Start with one of these. You can turn a document into a chapter later.</p>
@@ -140,14 +140,13 @@ export default function ExpositionList({ root, folders, manuscripts, draft, acti
       const own = chapters.get(book);
       const expanded = opened.has(book);
       return <React.Fragment key={book}>
-        <Row depth={0} name={entryName(book)} busy={busy} expanded={expanded} onToggle={() => toggle(book)}
+        <Row name={entryName(book)} busy={busy} expanded={expanded} onToggle={() => toggle(book)}
           icon={<Glyph name={expanded ? 'bookOpen' : 'bookClosed'} size={15} className="expo-icon" />}
-          meta={own.length === 1 ? '1 chapter' : `${own.length} chapters`}
+          meta={expanded ? null : own.length} metaTitle={own.length === 1 ? '1 chapter' : `${own.length} chapters`}
           onOpen={() => { if (!expanded) toggle(book); if (own.length && !(active && active.startsWith(book + '/'))) openBook(book); }}
           onMenu={event => menu(event, 'manuscript', book, { chapters: own.length })} />
-        {expanded && <Chapters book={book} vaultKey={vaultKey} revision={revision} entries={own}
+        {expanded && <Chapters book={book} vaultKey={vaultKey} revision={revision} entries={own} draft={draftInBook === book ? draft : null}
           active={active} busy={busy} open={open} menu={menu} newChapter={newChapter} saveOrder={saveOrder} />}
-        {expanded && draftInBook === book && draftRow}
       </React.Fragment>;
     })}
     <li role="presentation" className="expo-heading">
@@ -155,8 +154,8 @@ export default function ExpositionList({ root, folders, manuscripts, draft, acti
       <button type="button" aria-label="New Document" title="New Document: one long file" disabled={busy} onClick={newDocument}><Glyph name="plus" size={12} /></button>
     </li>
     {!documents.length && !(draft && !draftInBook) && <li role="presentation" className="expo-hint">One long file: an essay, an article, a thesis in one piece.</li>}
-    {draft && !draftInBook && draftRow}
-    {documents.map(entry => <Row key={entry.id} depth={0} active={entry.id === active} busy={busy} name={manuscriptName(entry.id)}
+    {draft && !draftInBook && <Row active busy={busy} name={draft.title || 'Untitled'} meta="Unsaved" icon={<Glyph name="exposition" size={15} className="expo-icon" />} />}
+    {documents.map(entry => <Row key={entry.id} active={entry.id === active} busy={busy} name={manuscriptName(entry.id)}
       icon={<Glyph name="exposition" size={15} className="expo-icon" />}
       meta={isExposition(entry.id) ? null : parentOf(entry.id).split('/').at(-1)}
       onOpen={() => open(entry)} onMenu={event => menu(event, 'document', entry.id, {})} />)}

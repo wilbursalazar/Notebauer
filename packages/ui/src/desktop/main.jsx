@@ -4427,8 +4427,8 @@ function Notebauer() {
         <LibraryWidthHandle onCollapse={() => chrome.current.toggleLibrary()} />
         <LibraryHeader busy={busy}
           title={media ? 'Attachments' : search.cardSearch ? searchFolder?.split('/').at(-1) ?? 'Search' : manuscriptList ? 'Exposition' : smartInfo?.title ?? shownFolder?.split('/').at(-1) ?? (vault ? 'Unfiled' : 'Card Library')}
-          newLabel={media ? 'Add Files' : manuscriptList ? 'New Document' : inSources ? 'New Source' : 'New Card'} onNew={vault && !busy ? () => media ? void addAttachments() : inSources ? openNewSource() : newCard(manuscriptList, manuscriptList ? expositionFolder : folder) : null}
-          onAllCards={!busy && (shownManuscriptFolder || manuscriptOpen && (shownFolder || shownSmart || media || search.cardSearch)) ? () => chooseFolder(null) : null}
+          newLabel={media ? 'Add Files' : inSources ? 'New Source' : 'New Card'} onNew={vault && !busy && (media || !manuscriptList) ? () => media ? void addAttachments() : inSources ? openNewSource() : newCard(false, folder) : null}
+          onAllCards={!busy && (media || !manuscriptList) && (shownManuscriptFolder || manuscriptOpen && (shownFolder || shownSmart || media || search.cardSearch)) ? () => chooseFolder(null) : null}
           tags={!media && !manuscriptList ? vaultThemes : []} onTag={tag => { chrome.current.search(); setQuery(`#${tag}`); }}
           onPrint={printSupported && !manuscriptList && !media ? () => printBatch(listed.filter(entry => !entry.manuscript)) : null} printDisabled={busy || !listed.some(entry => !entry.manuscript)}
           sorts={SORTS} sort={librarySort} onSort={!manuscriptList && !media && vault && !bestFirst ? chooseSort : null} />

@@ -885,9 +885,15 @@ if (!process.versions.electron) {
           await page.insertText('My book');
           await click('.manuscript-library button.primary');
           await waitFor('document.querySelector(\'.expo-list [aria-label="My book"]\')?.getAttribute("aria-expanded") === "true"', 'new manuscript opened out');
+          // A chapter not saved yet is in its place in the book: numbered, above New Chapter, on the same columns.
           await waitFor('!!document.querySelector(".expo-list [aria-selected=true]")', 'its first chapter, open');
+          const place = await run(`(() => { const row = document.querySelector('.expo-list [aria-selected=true]'), book = document.querySelector('.expo-list [aria-label="My book"]');
+            const left = (at, name) => Math.round(at.querySelector(name).getBoundingClientRect().left);
+            return { label: row.getAttribute('aria-label'), above: row.previousElementSibling === book, below: row.nextElementSibling.textContent,
+              names: left(row, '.expo-name') === left(book, '.expo-name'), leads: left(row, '.expo-number') === left(book, '.expo-icon') }; })()`);
+          assert.deepEqual(place, { label: 'Chapter 1: Untitled', above: true, below: 'New Chapter', names: true, leads: true });
           await click(volume);
-          await waitFor('!!document.querySelector(".expo-list [aria-selected=true].expo-row .expo-number")', 'open chapter');
+          await waitFor('!!document.querySelector(".expo-list [aria-selected=true][aria-label=\\"Chapter 1: Beta\\"]")', 'open chapter');
           const chapters = () => run('[...document.querySelectorAll(".expo-number")].map(n => n.parentElement.querySelector(".expo-name").textContent)');
           if (process.env.NOTEBAUER_BOOKS === 'duplicate') {
             assert.deepEqual(await chapters(), ['Beta', 'Alpha', 'Notes', 'Sources', 'Notes']);

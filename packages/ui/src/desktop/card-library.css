@@ -197,4 +197,7 @@
 .library .expo-row { color: var(--side-text); font-size: var(--side-size); }
 .library .expo-row .expo-name { font-weight: 400; }
 .library .expo-row:is(:hover, [aria-selected="true"], [aria-current]) { color: var(--ink); }
+.library .expo-row[aria-expanded] .expo-name { color: var(--ink); }
+.library .expo-add button { font-size: var(--side-size); color: var(--side-icon); }
+.library .expo-add button:hover:not(:disabled) { color: var(--ink); }
 .library .expo-icon { color: var(--side-icon); stroke-width: 1.3; }
