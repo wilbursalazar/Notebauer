@@ -49,6 +49,7 @@ import ManuscriptLibrary, { arrangeManuscripts, entryName, useManuscriptOrder, u
 import CaptureDialog, { captureMarkdown, flashcardFromClip } from './capture.jsx';
 import SourceDialog from './source-dialog.jsx';
 import GoalDialog from './goal-dialog.jsx';
+import WebLinkDialog from './web-link-dialog.jsx';
 import { researchProject } from './desk-project.js';
 import { goalEdit, manuscriptWords, readGoals, sectionWordCounts, trackToday, withManuscriptGoal, withSectionGoal } from './word-goals.js';
 import CardFormatting, { OutputStyle, savedCardLayout } from './card-formatting.jsx';
@@ -743,16 +744,11 @@ function Notebauer() {
     return true;
   }
 
+  // Electron has no window.prompt, so the address is asked for in a dialog. The chosen words stay chosen behind it.
+  const [webLinkFor, setWebLinkFor] = useState(null);
   function insertWebLink() {
     const target = findEditor();
-    if (!target) return;
-    const label = target.selectedText();
-    const value = window.prompt('Web address');
-    if (!value) return;
-    let url;
-    try { url = new URL(value); } catch { setStatus('Enter a valid web address.'); return; }
-    if (!['http:', 'https:'].includes(url.protocol)) { setStatus('Enter an HTTP or HTTPS address.'); return; }
-    target.replaceSelection(`[${(label || url.hostname).replace(/[\[\]]/g, '\\$&')}](<${url.href}>)`);
+    if (target) setWebLinkFor({ target, label: target.selectedText() });
   }
 
   useEffect(() => {
@@ -4735,6 +4731,8 @@ function Notebauer() {
         }}
         close={() => { setAuthorTool(null); requestAnimationFrame(() => editor.current?.focus()); }} /></React.Suspense>
       : authorTool && <React.Suspense fallback={null}><AuthorDialog tool={authorTool} manuscripts={manuscripts} submit={submitAuthorTool} close={() => setAuthorTool(null)} /></React.Suspense>}
+    {webLinkFor && <WebLinkDialog label={webLinkFor.label} save={link => webLinkFor.target.replaceSelection(link)}
+      close={() => { setWebLinkFor(null); requestAnimationFrame(() => webLinkFor.target.focus?.()); }} />}
     {goalRequest && <GoalDialog request={goalRequest} save={goalRequest.save} close={() => setGoalRequest(null)} />}
     <LinkPeek cards={vault?.cards} sourceId={activeCard.current?.external ? null : activeCard.current?.id}
       onOpen={entry => { if (!busy) openBeside(entry, null); }} />

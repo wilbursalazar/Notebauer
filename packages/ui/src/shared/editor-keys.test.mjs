@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EditorState } from '@codemirror/state';
-import { NAMED_FORMATS, tidyMarks } from './live-editor.mjs';
+import { NAMED_FORMATS, editorKeys, tidyMarks } from './live-editor.mjs';
 
 // A card's text with | where the caret is; what a command leaves, written the same way.
 const editor = text => {
@@ -33,4 +33,9 @@ test('a space left at the end goes outside the marks, or they would not hide', (
   assert.equal(editor('see |').press('italic').type('Guard, ').go(1).type('next').shown(), 'see *Guard,* next|');
   assert.equal(editor('see |').press('bold').type('Guard, ').go(1).go(1).type('next').shown(), 'see **Guard,** next|');
   assert.equal(editor('see 2 * 3 *|').type('4').shown(), 'see 2 * 3 *4|', 'other asterisks are left alone');
+});
+
+test('the editor leaves ⌥⌘↓ to Continue, which makes the next Zettel', () => {
+  assert.ok(!editorKeys.some(({ key }) => /^Mod-Alt-Arrow(Up|Down)$/.test(key ?? '')));
+  assert.ok(editorKeys.some(({ key }) => key === 'Alt-ArrowDown') && editorKeys.some(({ key }) => key === 'Mod-a'));
 });

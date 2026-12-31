@@ -751,9 +751,11 @@ const selectionTools = (extraActions, options, icon) => showTooltip.compute(['se
   };
 });
 
-// On a Mac the editor's own keys take ⌃ and the arrows (page up and down, by syntax); here they walk the numbered cards.
-const editorKeys = typeof navigator !== 'undefined' && /^Mac/.test(navigator.platform ?? '')
-  ? defaultKeymap.filter(binding => !/^Ctrl-Arrow(Up|Down|Left|Right)$/.test(binding.mac ?? '')) : defaultKeymap;
+// The editor's own ⌥⌘↑ and ⌥⌘↓ add a second cursor, which notes don't have; ⌥⌘↓ continues a Zettel. On a Mac its keys
+// also take ⌃ and the arrows (page up and down, by syntax); here they walk the numbered cards.
+const isMac = typeof navigator !== 'undefined' && /^Mac/.test(navigator.platform ?? '');
+export const editorKeys = defaultKeymap.filter(({ key, mac }) => !/^Mod-Alt-Arrow(Up|Down)$/.test(key ?? '') &&
+  !(isMac && /^Ctrl-Arrow(Up|Down|Left|Right)$/.test(mac ?? '')));
 
 const formatKeys = [
   ...inlineFormats.filter(item => item.key).map(({ key, run }) => ({ key, run })),
