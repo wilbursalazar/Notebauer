@@ -711,7 +711,7 @@ if (!process.versions.electron) {
         await waitFor(`document.querySelector('.m-research-card[data-used] .m-research-title')?.getAttribute('aria-label') === 'Memory palaces, in the writing'`, 'the used card marked');
         await shot('pad-research-used');
         await run(`[...document.querySelectorAll('.m-research-actions button')].find(b => b.textContent === 'Show in Writing').click(); 0`);
-        await wait(200);
+        await waitFor(`((getSelection().anchorNode?.nodeType === 3 ? getSelection().anchorNode.parentElement : getSelection().anchorNode)?.closest('.cm-line')?.textContent ?? '').includes('Loci turn places')`, 'the passage shown in the writing', 50).catch(() => {});
         const shownThere = await run(`(getSelection().anchorNode?.nodeType === 3 ? getSelection().anchorNode.parentElement : getSelection().anchorNode)?.closest('.cm-line')?.textContent ?? ''`);
         await run(`document.querySelector('.m-research-bar button').click(); 0`);
         await waitFor(`!document.querySelector('.m-research-card') && document.querySelector('.m-research-bar button').textContent === 'Show Used (1)'`, 'the used card hidden');
