@@ -726,7 +726,7 @@ export default function PdfReader({ vaultKey, source, expanded, toggleExpanded, 
             startChapter={(() => { const mark = record?.highlights?.find(item => item.id === source.highlight); return mark ? mark.pageIndex : source.page ? source.page - 1 : undefined; })()}
             marks={highlights} activeMark={activeMark} settings={bookSettings} showContents={!touch && bookSettings.contents} touch={Boolean(touch)}
             onSelect={selectPassage} onPassage={openPassage} onDismiss={dismissBookPassage}
-            onOffsets={offsets => setPositions(current => ({ ...current, ...offsets }))} onError={setStatus} /> : <>
+            onOffsets={offsets => setPositions(current => Object.keys(offsets).some(key => current[key] !== offsets[key]) ? { ...current, ...offsets } : current)} onError={setStatus} /> : <>
           {documentPdf && <ReaderPages onZoom={touch ? setZoom : null} zoom={zoom} match={match} pdf={documentPdf} initial={initial} jump={jump}
             marks={highlights} activeMark={activeMark} onPage={displayedPage} onSelect={selectPassage} onError={setStatus}
             onPassage={openPassage} onDismiss={() => setPassage(null)}
