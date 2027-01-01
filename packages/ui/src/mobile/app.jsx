@@ -63,6 +63,7 @@ import { bookFor, cardTemplates, chooseSource, sourceCards, templatedDraft } fro
 import { passageCard } from '../desktop/passage-card.js';
 import { bookOf, ChapterSteps, Expositions, writingRoot } from './expositions.jsx';
 import { placeChapterLast } from '../desktop/exposition-list.jsx';
+import { movedFolderLabels, readFolderLabels, writeFolderLabels } from '../shared/label-colors.js';
 import { Guard } from './guard.jsx';
 import { ActionMenu, NameSheet, Sheet } from './parts.jsx';
 import { FindBar } from './find-bar.jsx';
@@ -296,6 +297,7 @@ export default function MobileApp() {
     const now = await settleEditors(); // what is open is saved first: a move must not leave typed words behind
     const result = await invoke('relocate', { request: request.ids ? { ...request, ids: request.ids.map(now) } : request, expected: {} });
     const moved = new Map(result.moved.map(item => [item.from, item.to]));
+    if (result.folder) writeFolderLabels(library.key, movedFolderLabels(readFolderLabels(library.key), result.folder.from, result.folder.to));
     await refresh();
     openSerial.current++;
     if (moved.has(open?.id)) setOpen({ id: moved.get(open.id), serial: openSerial.current });
@@ -308,6 +310,18 @@ export default function MobileApp() {
       setUndo(summary.undo ? { message: summary.message, run: async () => { for (const back of [summary.undo].flat()) await relocateNow.current(back, true); } } : null);
     }
     return result;
+  }
+  /** A document's or chapter's colour label, from the writing list: what is open is saved first, then shown again with it. */
+  async function colorCard(id, value) {
+    const now = (await settleEditors())(id);
+    const expected = await invoke('read_card', { id: now });
+    const edit = await invoke('card_metadata_edit', { id: now, text: expected, change: { field: 'color', value } });
+    if (!edit) return;
+    await invoke('save_card', { id: now, text: expected.slice(0, edit.from) + edit.insert + expected.slice(edit.to), expected, metadataOnly: true });
+    await refresh();
+    openSerial.current++;
+    if (writing?.id === now) setWriting({ id: now, serial: openSerial.current });
+    if (open?.id === now) setOpen({ id: now, serial: openSerial.current });
   }
   relocateNow.current = relocate; // undoing works on what is open then, not on what was open at the move
   const flashcardFiles = {
@@ -618,7 +632,7 @@ export default function MobileApp() {
     <header className="m-bar">{libraryBack}<h1>Exposition</h1><span className="m-icon" /></header>
     <h2 className="m-large-title" aria-hidden="true">Exposition</h2>
     <Expositions library={library} active={writing?.id} draft={layout === 'regular' && writing?.draft ? { title: 'Untitled', draftFolder: writing.folder } : null}
-      open={openManuscript} create={newManuscript} relocate={relocate} refresh={refresh} trash={trash} setStatus={setStatus}
+      open={openManuscript} create={newManuscript} relocate={relocate} refresh={refresh} trash={trash} colorCard={colorCard} setStatus={setStatus}
       showMenu={(at, items) => setActions({ at, items })} ask={setNaming} />
   </section>;
 

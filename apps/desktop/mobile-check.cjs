@@ -809,6 +809,41 @@ if (!process.versions.electron) {
         results.wordGoals = set.includes('word_goal: 800\n') && set.includes('section_goals: {"Opening":300}') && cleared === kept;
         if (!results.wordGoals) console.log('word goals:', JSON.stringify({ kept, set, cleared }));
       } catch (error) { console.log('word goals:', error.message); results.wordGoals = false; }
+      // Colours, from a row's menu: the open chapter's goes in its file and its words stay; a manuscript's follows a rename.
+      try {
+        const openingFile = path.join(vault, 'Manuscripts', 'Thesis', 'Opening.md'), before = readFileSync(openingFile, 'utf8');
+        const row = name => `[...document.querySelectorAll('.m-cards .expo-row')].find(e => e.querySelector('.expo-name').textContent === '${name}')`;
+        const choose = async (name, ...labels) => {
+          await run(`(() => { const box = ${row(name)}.getBoundingClientRect(); ${row(name)}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: box.left + 40, clientY: box.top + 15 })); })(); 0`);
+          for (const label of labels) {
+            const item = `[...document.querySelectorAll('.m-menu button')].find(b => b.textContent.startsWith('${label}'))`;
+            await waitFor(`Boolean(${item})`, label, 30);
+            if (label === 'Orange') await shot('pad-colours');
+            await run(`${item}.click(); 0`);
+          }
+        };
+        await choose('Opening', 'Colour', 'Green');
+        await waitFor(`${row('Opening')}?.dataset.color === 'green'`, 'the coloured chapter', 40);
+        const coloured = readFileSync(openingFile, 'utf8');
+        await waitFor(`document.querySelector('.m-manuscript .m-bar h1')?.textContent === 'Opening' && document.querySelector('.m-manuscript .cm-content')?.textContent.includes('Opening')`, 'the chapter still open', 40);
+        await choose('Thesis', 'Colour', 'Orange');
+        await waitFor(`${row('Thesis')}?.dataset.color === 'orange'`, 'the coloured manuscript', 40);
+        for (const [from, to] of [['Thesis', 'Thesis two'], ['Thesis two', 'Thesis']]) {
+          await choose(from, 'Rename');
+          await waitFor(`Boolean(document.querySelector('.m-name input'))`, 'the rename sheet');
+          await setInput('.m-name input', to);
+          await wait(100);
+          await run(`document.querySelector('.m-name').requestSubmit(); 0`);
+          await waitFor(`${row(to)}?.dataset.color === 'orange'`, `the colour on ${to}`, 50);
+          await wait(300);
+        }
+        await shot('pad-coloured');
+        await choose('Opening', 'Colour', 'No Colour');
+        for (let i = 0; i < 30 && readFileSync(openingFile, 'utf8').includes('color:'); i++) await wait(100);
+        const cleared = readFileSync(openingFile, 'utf8');
+        results.expositionColours = coloured.includes('color: green') && coloured.endsWith(before.slice(-7)) && !cleared.includes('color:') && cleared.endsWith(before.slice(-7));
+        if (!results.expositionColours) console.log('colours:', JSON.stringify({ before, coloured, cleared }));
+      } catch (error) { console.log('colours:', error.message); results.expositionColours = false; }
       // Compile Manuscript: the opening page, then the chapters in their order; one left out stays out; printing takes the same pages.
       try {
         const { dialog } = require('electron'), bookFile = path.join(profile, 'Thesis.pdf');

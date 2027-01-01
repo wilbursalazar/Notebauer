@@ -931,6 +931,29 @@ if (!process.versions.electron) {
             await click('.manuscript-library button.primary');
             await waitFor('document.querySelectorAll(".expo-number")[2]?.parentElement.textContent.includes("Zulu")', 'renamed chapter in place');
           }
+          // Colour: a manuscript's and a chapter's, from their menus; the chapter's is in its file, and both can be taken off.
+          const sources = '.expo-row[aria-label="Chapter 2: Alpha"]', colourOf = selector => run(`document.querySelector('${selector}').dataset.color ?? null`);
+          const pick = async (selector, name) => {
+            await context(selector, 'Colour');
+            const item = `[...document.querySelectorAll('.library-context-submenu [role=menuitem]')].find(el=>el.textContent.startsWith('${name}'))`;
+            await waitFor('!!' + item, name); await run(item + '.click();0');
+          };
+          const alpha = path.join(vault, 'Manuscripts', 'Volume', 'Alpha.md');
+          const alphaBefore = readFileSync(alpha, 'utf8');
+          await pick(volume, 'Purple');
+          await waitFor(`document.querySelector('${volume}').dataset.color === 'purple'`, 'coloured manuscript');
+          await pick(sources, 'Green');
+          await waitFor(`document.querySelector('${sources}').dataset.color === 'green'`, 'coloured chapter');
+          assert.match(readFileSync(alpha, 'utf8'), /^---\r?\n(?:.*\r?\n)*?color: green\r?\n/);
+          const draft = '.expo-row[aria-label="Draft"]';
+          await pick(draft, 'Orange');
+          await waitFor(`document.querySelector('${draft}').dataset.color === 'orange'`, 'coloured document');
+          await wait(300);
+          if (process.env.NOTEBAUER_SHOT) require('node:fs').writeFileSync(process.env.NOTEBAUER_SHOT, (await page.capturePage()).toPNG());
+          await pick(sources, 'No Colour');
+          await waitFor(`!document.querySelector('${sources}').dataset.color`, 'chapter colour removed');
+          assert.ok(!/color:/.test(readFileSync(alpha, 'utf8')) && readFileSync(alpha, 'utf8').endsWith(alphaBefore.slice(-20)));
+          assert.equal(await colourOf(volume), 'purple');
           await context(volume, 'Compile Manuscript');
           await waitFor('document.querySelectorAll(".author-chapter").length===4', 'four chapters');
           const compiled = await run('[...document.querySelectorAll(".author-chapter")].map(row => row.textContent)');

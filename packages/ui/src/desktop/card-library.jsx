@@ -307,7 +307,7 @@ export function PopupMenu({ x, y, items, close }) {
     aria-label={parentItem.label} ref={childMenu} onKeyDown={event => onKeyDown(event, true)}>
     {parentItem.children.map((item, index) => <button key={index} type="button" role="menuitem" disabled={item.disabled}
       style={{ paddingInlineStart: 12 + (item.depth ?? 0) * 12 }} ref={node => { childButtons.current[index] = node; }}
-      onClick={() => { close(true); item.run(); }}>{item.label}</button>)}
+      onClick={() => { close(true); item.run(); }}>{item.color && <span className="chrome-menu-swatch" data-color={item.color} />}{item.label}{item.checked ? <Icon name="check" /> : null}</button>)}
   </div> : null}
   </div>;
 }

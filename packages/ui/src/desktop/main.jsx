@@ -84,6 +84,7 @@ import { notesFromCard } from '@notebauer/core/anki-import.ts';
 import { parseTable } from '@notebauer/core/blocks.ts';
 import { parseFlashcard } from '@notebauer/core/flashcards.ts';
 import DeskView from './desk-view.jsx';
+import { colorItems, readFolderLabels, writeFolderLabels } from '../shared/label-colors.js';
 import ExpositionList, { chapterOrder, saveChapterOrder } from './exposition-list.jsx';
 import './desk-view.css';
 import { useAddonOn } from './official-addons.js';
@@ -122,13 +123,6 @@ const highlightProvider = (method, ...args) => invoke('editor_provider', { id: '
 const researcher = (method, ...args) => invoke('editor_provider', { id: 'researchers-workshop', method, args });
 const Workshop = React.lazy(() => import('../../../workshops/src/Workshop.jsx'));
 const AuthorDialog = React.lazy(() => import('./author-dialog.jsx'));
-
-function readFolderLabels(key) {
-  try {
-    const stored = JSON.parse(localStorage.getItem(`folder-colour-labels:${key}`) ?? '{}');
-    return Object.fromEntries(Object.entries(stored).filter(([, label]) => CARD_COLORS.includes(label)));
-  } catch { return {}; }
-}
 
 function Notebauer() {
   const editorParent = useRef(null);
@@ -3918,7 +3912,7 @@ function Notebauer() {
   }
 
   function saveFolderLabels(labels) {
-    localStorage.setItem(`folder-colour-labels:${vaultKey}`, JSON.stringify(labels));
+    writeFolderLabels(vaultKey, labels);
     setFolderLabelState({ key: vaultKey, labels });
   }
 
@@ -3952,6 +3946,7 @@ function Notebauer() {
     if (kind === 'manuscript') return showWorkspaceMenu(event, [
       ['New Chapter', () => newCard(true, id)],
       ['Rename Manuscript…', () => setManuscriptLibrary({ mode: 'renameFolder', id })],
+      { label: 'Colour', children: colorItems(folderLabels[id] ?? null, value => setFolderColour(id, value)) },
       ...(writerOn ? [{ label: 'Compile Manuscript…', disabled: !extra.chapters, run: () => compileBook(id) }] : []),
       '-',
       [REVEAL_LABEL, () => revealLibraryItem(id)],
@@ -3960,6 +3955,7 @@ function Notebauer() {
     return showWorkspaceMenu(event, [
       ['Open', () => { const entry = cardsById.get(id); if (entry) void openCard(entry); }],
       [kind === 'chapter' ? 'Rename Chapter…' : 'Rename Document…', () => setManuscriptLibrary({ mode: 'rename', id })],
+      { label: 'Colour', children: colorItems(cardsById.get(id)?.color ?? null, value => void setLibraryColour({ id }, value)) },
       ...(kind === 'chapter' ? [
         { label: 'Move Up', disabled: extra.first, run: extra.earlier },
         { label: 'Move Down', disabled: extra.last, run: extra.later },
@@ -4457,7 +4453,7 @@ function Notebauer() {
           <div className="library-results" ref={manuscriptResults} tabIndex={shownManuscriptFolder ? -1 : undefined}
             onKeyDown={shownManuscriptFolder ? browseParentManuscriptFolder : browseParentLibraryFolder}>
             {/* In Exposition the sidebar is your writing only: Manuscripts and Documents (Wilbur, 18 Dec). */}
-            {vault && manuscriptList && <ExpositionList key={`ExpositionList:${vault.session}`} root={expositionFolder} folders={folders} manuscripts={manuscripts}
+            {vault && manuscriptList && <ExpositionList key={`ExpositionList:${vault.session}`} root={expositionFolder} folders={folders} manuscripts={manuscripts} colours={folderLabels}
               draft={card && !card.id && card.draftKind === 'manuscript' ? card : null} active={card?.id} vaultKey={vaultKey} revision={orderRevision} busy={busy}
               openBook={openBook} open={entry => entry && openCard(entry)} newDocument={() => newCard(true, expositionFolder)}
               newManuscript={() => libraryActions.newBook(expositionFolder)} newChapter={book => newCard(true, book)}

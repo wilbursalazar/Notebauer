@@ -13,9 +13,9 @@ import './exposition-list.css';
 
 const titleOrder = new Intl.Collator(undefined, { numeric: true });
 
-function Row({ chapter, icon, name, meta, metaTitle, active, expanded, onToggle, onOpen, onMenu, busy, label }) {
+function Row({ chapter, color, icon, name, meta, metaTitle, active, expanded, onToggle, onOpen, onMenu, busy, label }) {
   return <li role="treeitem" aria-selected={active || undefined} aria-expanded={expanded} aria-label={label ?? name}
-    className="expo-row" data-chapter={chapter || undefined} tabIndex={0}
+    className="expo-row" data-chapter={chapter || undefined} data-color={color || undefined} tabIndex={0}
     onClick={busy ? undefined : onOpen}
     onKeyDown={event => { if (!busy && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); onOpen?.(); } }}
     onContextMenu={onMenu}>
@@ -75,7 +75,7 @@ function Chapters({ book, vaultKey, revision, entries, draft, active, busy, open
   };
   return <>
     {snapshot?.error && <li role="alert">{snapshot.error}</li>}
-    {ids.map((id, index) => <Row key={id} chapter active={id === active} busy={busy}
+    {ids.map((id, index) => <Row key={id} chapter color={byId.get(id).color} active={id === active} busy={busy}
       icon={<span className="expo-number">{index + 1}</span>} name={manuscriptName(id)} label={`Chapter ${index + 1}: ${manuscriptName(id)}`}
       onOpen={() => open(byId.get(id))}
       onMenu={event => chapterMenu(event, id)} />)}
@@ -88,7 +88,7 @@ function Chapters({ book, vaultKey, revision, entries, draft, active, busy, open
   </>;
 }
 
-export default function ExpositionList({ root, folders, manuscripts, draft, active, vaultKey, revision, busy,
+export default function ExpositionList({ root, folders, manuscripts, colours = {}, draft, active, vaultKey, revision, busy,
   open, openBook, newDocument, newManuscript, newChapter, menu, saveOrder }) {
   const books = (folders ?? []).filter(path => parentOf(path) === root).sort(titleOrder.compare);
   const chapters = new Map(books.map(book => [book, []]));
@@ -140,7 +140,7 @@ export default function ExpositionList({ root, folders, manuscripts, draft, acti
       const own = chapters.get(book);
       const expanded = opened.has(book);
       return <React.Fragment key={book}>
-        <Row name={entryName(book)} busy={busy} expanded={expanded} onToggle={() => toggle(book)}
+        <Row name={entryName(book)} color={colours[book]} busy={busy} expanded={expanded} onToggle={() => toggle(book)}
           icon={<Glyph name={expanded ? 'bookOpen' : 'bookClosed'} size={15} className="expo-icon" />}
           meta={expanded ? null : own.length} metaTitle={own.length === 1 ? '1 chapter' : `${own.length} chapters`}
           onOpen={() => { if (!expanded) toggle(book); if (own.length && !(active && active.startsWith(book + '/'))) openBook(book); }}
@@ -155,7 +155,7 @@ export default function ExpositionList({ root, folders, manuscripts, draft, acti
     </li>
     {!documents.length && !(draft && !draftInBook) && <li role="presentation" className="expo-hint">One long file: an essay, an article, a thesis in one piece.</li>}
     {draft && !draftInBook && <Row active busy={busy} name={draft.title || 'Untitled'} meta="Unsaved" icon={<Glyph name="exposition" size={15} className="expo-icon" />} />}
-    {documents.map(entry => <Row key={entry.id} active={entry.id === active} busy={busy} name={manuscriptName(entry.id)}
+    {documents.map(entry => <Row key={entry.id} color={entry.color} active={entry.id === active} busy={busy} name={manuscriptName(entry.id)}
       icon={<Glyph name="exposition" size={15} className="expo-icon" />}
       meta={isExposition(entry.id) ? null : parentOf(entry.id).split('/').at(-1)}
       onOpen={() => open(entry)} onMenu={event => menu(event, 'document', entry.id, {})} />)}

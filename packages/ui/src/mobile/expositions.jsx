@@ -5,6 +5,7 @@ import ExpositionList, { chapterOrder, saveChapterOrder } from '../desktop/expos
 import { manuscriptName } from '../desktop/card-library.js';
 import { invoke } from '../desktop/backend.js';
 import { CompileSheet } from './compile.jsx';
+import { colorItems, readFolderLabels, writeFolderLabels } from '../shared/label-colors.js';
 import { haptics } from './haptics.js';
 
 const leaf = path => path.split('/').pop();
@@ -43,12 +44,15 @@ export function useHeldMenu() {
   };
 }
 
-export function Expositions({ library, active, draft, open, create, relocate, refresh, trash, setStatus, showMenu, ask }) {
+export function Expositions({ library, active, draft, open, create, relocate, refresh, trash, colorCard, setStatus, showMenu, ask }) {
   const root = writingRoot(library.folders);
   const manuscripts = useMemo(() => library.cards.filter(card => card.manuscript), [library.cards]);
   const books = (library.folders ?? []).filter(path => parentOf(path) === root);
   const [revision, setRevision] = useState(0);
   const hold = useHeldMenu();
+  const [colours, setColours] = useState(() => readFolderLabels(library.key));
+  useEffect(() => setColours(readFolderLabels(library.key)), [library.key, library.folders]); // a renamed manuscript's colour follows it
+  const saveColours = labels => { writeFolderLabels(library.key, labels); setColours(labels); };
   const [compiling, setCompiling] = useState(null);
   const run = action => Promise.resolve().then(action).catch(error => setStatus(String(error?.message ?? error)));
   const newManuscript = () => ask({ title: 'New Manuscript', label: 'Name', hint: 'A book or thesis', action: 'Create', done: async name => {
@@ -62,18 +66,22 @@ export function Expositions({ library, active, draft, open, create, relocate, re
   function menu(event, kind, id, extra) {
     event.preventDefault();
     event.stopPropagation();
+    const colourMenu = (current, choose) => ['Colour…', () => showMenu(at, colorItems(current, choose).filter(item => !item.disabled)
+      .map(item => [item.label, item.run, false, item]))];
     const at = { x: event.clientX, y: event.clientY };
     if (kind === 'manuscript') {
       showMenu(at, [
         ['New Chapter', () => create(id)],
         ...(manuscripts.some(card => card.id.startsWith(`${id}/`)) ? [['Compile Manuscript…', () => setCompiling(id)]] : []),
         ['Rename…', () => ask({ title: 'Rename Manuscript', label: 'Name', initial: leaf(id), action: 'Rename', done: name => relocate({ kind: 'renameFolder', path: id, name }) })],
+        colourMenu(colours[id] ?? null, value => { const { [id]: was, ...rest } = colours; saveColours(value ? { ...rest, [id]: value } : rest); }),
       ]);
       return;
     }
     const others = books.filter(book => book !== bookOf(id, root));
     showMenu(at, [
       ['Rename…', () => ask({ title: kind === 'chapter' ? 'Rename Chapter' : 'Rename Document', label: 'Name', initial: manuscriptName(id), action: 'Rename', done: title => relocate({ kind: 'renameCard', id, title }) })],
+      colourMenu(manuscripts.find(card => card.id === id)?.color ?? null, value => run(() => colorCard(id, value))),
       ...(kind === 'chapter' && !extra.first ? [['Move Up', extra.earlier]] : []),
       ...(kind === 'chapter' && !extra.last ? [['Move Down', extra.later]] : []),
       ...(kind === 'chapter' ? [['Make It a Separate Document', () => run(() => relocate({ kind: 'moveCards', ids: [id], folder: root, preserveKind: true }))]] : []),
@@ -83,7 +91,7 @@ export function Expositions({ library, active, draft, open, create, relocate, re
     ]);
   }
   return <div className="m-scroll m-expositions" {...hold}>
-    <ExpositionList root={root} folders={library.folders} manuscripts={manuscripts} draft={draft} active={active} vaultKey={library.key} revision={revision}
+    <ExpositionList root={root} folders={library.folders} manuscripts={manuscripts} colours={colours} draft={draft} active={active} vaultKey={library.key} revision={revision}
       busy={false} open={entry => entry && open(entry.id)} newDocument={() => create(root)} newManuscript={newManuscript} newChapter={create} menu={menu} saveOrder={saveOrder}
       openBook={book => run(async () => { const { ids } = await chapterOrder(library.key, book, manuscripts); if (ids.length) open(ids[0]); })} />
     {compiling && <CompileSheet library={library} book={compiling} close={() => setCompiling(null)} />}

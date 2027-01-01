@@ -30,8 +30,8 @@ export function ActionMenu({ at, items, close }) {
   }, []);
   return <div className="m-scrim m-scrim-clear" {...useTapOutside(close)}>
     <ul ref={menu} className="m-menu" role="menu" style={place}>
-      {items.map(([label, run, destructive]) => <li key={label}><button role="menuitem" className={destructive ? 'm-destructive' : undefined}
-        onClick={() => { close(); run(); }}>{label}</button></li>)}
+      {items.map(([label, run, destructive, mark]) => <li key={label}><button role="menuitem" className={destructive ? 'm-destructive' : undefined}
+        onClick={() => { close(); run(); }}>{mark?.color && <span className="m-row-color m-menu-color" data-color={mark.color} />}{label}{mark?.checked && <span className="m-menu-check" aria-label="chosen">✓</span>}</button></li>)}
     </ul>
   </div>;
 }

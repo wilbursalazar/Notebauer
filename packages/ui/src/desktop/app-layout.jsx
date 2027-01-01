@@ -1,3 +1,4 @@
+import { CARD_COLORS } from '../shared/label-colors.js';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { invoke } from './backend.js';
 import { formatWords } from './word-goals.js';
@@ -146,7 +147,7 @@ export function ChromeMenu({ label, icon, items, compact = false, bare = false, 
   </div>;
 }
 
-export const CARD_COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple'];
+export { CARD_COLORS };
 
 /** Swift's colour-label dot: dashed when none, filled with the label's colour otherwise. */
 export function ColorDot({ color = null, onChange, disabled }) {

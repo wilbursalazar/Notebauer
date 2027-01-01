@@ -120,6 +120,8 @@
   background: var(--m-bar); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); box-shadow: 0 10px 40px rgba(0, 0, 0, 0.22); }
 .m-menu li + li { border-top: 1px solid var(--m-line); }
 .m-menu button { width: 100%; min-height: 46px; padding: 0 16px; text-align: left; }
+.m-menu-color { display: inline-block; width: 12px; height: 12px; margin-right: 12px; vertical-align: -1px; }
+.m-menu-check { float: right; }
 .m-menu button:active { background: var(--m-line) !important; }
 .m-menu-anchored { position: absolute; top: 100%; right: 8px; }
 .m-destructive { color: var(--m-destructive) !important; }
