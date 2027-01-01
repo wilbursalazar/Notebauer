@@ -717,6 +717,10 @@ dialog.addon-commands {
 
 /* The section icons always share one row, however many are shown (a grid with auto-fill wrapped the seventh). */
 .chrome-library > .chrome-rail { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+/* The icon row is as tall as the workspace ribbon beside it, so their bottom lines meet as one. */
+.chrome-layout:not(.card-list-hidden) .chrome-library > .chrome-rail { box-sizing: border-box; height: var(--chrome-band); align-content: center;
+  padding-block: 0; border-bottom-color: var(--line); }
+.chrome-layout:not(.card-list-hidden) .chrome-library > .chrome-rail .chrome-rail-button { height: 27px; }
 
 /* Settings ▸ General ▸ Sidebar icons */
 .rail-icons-list { list-style: none; margin: 4px 0 0; padding: 0; }
